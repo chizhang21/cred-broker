@@ -23,7 +23,7 @@ Merge these settings into a **dedicated test route** first. Keep your existing t
 Sign in as the designated key issuer. Verify their displayed user ID against the expected OIDC identity. For SQLite, replace the example values in [provision.json](provision.json) and run this from the project root as a platform administrator.
 
 ```sh
-kubectl -n broker exec -i deployment/cred-broker -- /cred-broker provision < examples/agentgateway/provision.json
+kubectl -n cred-broker-integrated exec -i deployment/cred-broker -- /cred-broker provision < examples/agentgateway/provision.json
 ```
 
 This grants the registrar authority over key ownership for this gateway. Use the [schema owner procedure](../../docs/administration.md#可选的-postgresql) with PostgreSQL.

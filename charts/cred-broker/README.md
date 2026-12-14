@@ -11,19 +11,19 @@ cred-broker 与 Agentgateway 集成，在网关转发时注入个人 API Key，A
 ```sh
 CHART=./charts/cred-broker
 IMAGE=ghcr.io/chizhang21/cred-broker:0.1.0
-helm upgrade --install cred-broker "$CHART" -n broker --create-namespace --wait
+helm upgrade --install cred-broker "$CHART" -n cred-broker --create-namespace --wait
 ```
 
 默认的 `mode: standalone` 只创建一个单副本 Deployment、管理 ClusterIP Service 和目录 ConfigMap。无需预建 Secret、StorageClass、OIDC、网关或证书。单用户在管理页面使用真实的 SQLite 和加密文件库，预置一个本地 Key 标识 `local` 和示例目标 `search`。此模式不监听 9443，不会向上游发送请求。
 
 ```sh
-kubectl -n broker exec deploy/cred-broker -c broker -- /cred-broker local-password
-kubectl -n broker port-forward svc/cred-broker-management 8443:8443
+kubectl -n cred-broker exec deploy/cred-broker -c broker -- /cred-broker local-password
+kubectl -n cred-broker port-forward svc/cred-broker-management 8443:8443
 ```
 
 打开 [https://127.0.0.1:8443](https://127.0.0.1:8443)，用第一条命令显示的随机口令登录。为 `search` 添加测试凭据，选择 `query` 和 `fetch` 并保存绑定，再验证轮换和停用。不要公开单用户入口。仅向可信管理员授予 Pod exec 权限。
 
-每次进程启动生成新口令和自签 HTTPS 证书，旧会话失效。使用 `kubectl -n broker exec deploy/cred-broker -c broker -- /cred-broker local-cert` 可导出当前公开证书以核对浏览器指纹或交给 curl 的 `--cacert`。口令和临时主密钥位于 Pod 内存卷，均不写入 Helm values。
+每次进程启动生成新口令和自签 HTTPS 证书，旧会话失效。使用 `kubectl -n cred-broker exec deploy/cred-broker -c broker -- /cred-broker local-cert` 可导出当前公开证书以核对浏览器指纹或交给 curl 的 `--cacert`。口令和临时主密钥位于 Pod 内存卷，均不写入 Helm values。
 
 ## 开启持久化
 
@@ -35,7 +35,7 @@ persistence:
 ```
 
 ```sh
-helm upgrade --install cred-broker "$CHART" -n broker --create-namespace -f broker-values.yaml --wait
+helm upgrade --install cred-broker "$CHART" -n cred-broker --create-namespace -f broker-values.yaml --wait
 ```
 
 - 新建的 PVC 默认为 1Gi、ReadWriteOnce。省略 `persistence.storageClass` 或设为 `""` 时，模板省略 `storageClassName`，由集群分配默认 StorageClass。需要指定存储类或容量时设置 `persistence.storageClass` 和 `persistence.size`。
@@ -56,7 +56,7 @@ existingSecrets:
 
 ## 接入网关
 
-使用独立的命名空间或 release。选择 `mode: integrated`，准备 OIDC 机密客户端、证书、网关和下列资源。文件后端需要独立的主密钥。不要复用单用户模式的数据库。
+以下示例使用预先创建的独立命名空间 `cred-broker-integrated`。已有实例升级时请使用原命名空间。选择 `mode: integrated`，准备 OIDC 机密客户端、证书、网关和下列资源。文件后端需要独立的主密钥。不要复用单用户模式的数据库。
 
 | values 参数 | 默认资源 | 内容 |
 | --- | --- | --- |
@@ -70,11 +70,11 @@ existingSecrets:
 
 ```bash
 set -o pipefail
-openssl rand 32 | kubectl -n broker create secret generic cred-broker-master --from-file=master=/dev/stdin
+openssl rand 32 | kubectl -n cred-broker-integrated create secret generic cred-broker-master --from-file=master=/dev/stdin
 ```
 
 ```sh
-helm upgrade --install cred-broker "$CHART" -n broker --wait \
+helm upgrade --install cred-broker "$CHART" -n cred-broker-integrated --wait \
   --set mode=integrated,persistence.enabled=true
 ```
 
@@ -85,7 +85,7 @@ helm upgrade --install cred-broker "$CHART" -n broker --wait \
 发钥管理员通过管理页面登录后复制用户 ID。平台核实身份后，用具备 Pod exec 权限的管理账号运行以下命令，按实际情况替换标识。SQLite 会在同一事务中登记网关、目标和发钥管理员，重复执行不得改变已有配置。每个目标单独运行一次。
 
 ```sh
-kubectl -n broker exec -i deployment/cred-broker -- /cred-broker provision <<'JSON'
+kubectl -n cred-broker-integrated exec -i deployment/cred-broker -- /cred-broker provision <<'JSON'
 {"gatewayId":"okd-main","clientURI":"spiffe://example.org/ns/gateways/sa/gateway","registrarUserId":"<发钥管理员用户 ID>","targetId":"search","backend":"tools","service":"search-server","mode":"Personal","discoveryEnabled":false}
 JSON
 ```
@@ -116,7 +116,7 @@ JSON
 只对空库启用 `bootstrap.enabled`。预先创建 `cred_broker_runtime` 登录角色，授予数据库连接和 schema 使用权限。另建独立 Secret `cred-broker-owner`，其 `DATABASE_URL` 指向同库同 schema 的所有者。以下示例使用 PostgreSQL 和 OpenBao。
 
 ```sh
-helm install cred-broker "$CHART" -n broker --set-string image="$IMAGE" --wait \
+helm install cred-broker "$CHART" -n cred-broker-integrated --set-string image="$IMAGE" --wait \
   --set mode=integrated,metadata.backend=postgres,secrets.backend=openbao \
   --set bootstrap.enabled=true,bootstrap.existingSecret=cred-broker-owner
 ```
@@ -132,7 +132,7 @@ helm install cred-broker "$CHART" -n broker --set-string image="$IMAGE" --wait \
 **已有 PostgreSQL 和 OpenBao 的实例**先备份，核对原有数据库版本并在需要时先完成迁移。保留现有 Secret、ConfigMap 和工具目录设置，使用原 values 文件，显式指定后端。将这两个选项写入后续使用的 values 文件，避免 `--reuse-values` 遗漏新版的默认字段。
 
 ```sh
-helm upgrade cred-broker "$CHART" -n broker -f broker-values.yaml --wait \
+helm upgrade cred-broker "$CHART" -n cred-broker-integrated -f broker-values.yaml --wait \
   --set-string image="$IMAGE" \
   --set mode=integrated,metadata.backend=postgres,secrets.backend=openbao
 ```

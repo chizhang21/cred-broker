@@ -9,7 +9,7 @@
 平台核实发钥管理员的登录身份和用户 ID 后，用下面的命令登记。将示例中的标识、网关客户端证书的唯一 URI SAN 和目标替换为实际值。可用同一配置重复执行，每个目标执行一次。直接运行二进制时可将第一行换成 `./cred-broker provision <<'JSON'`，沿用服务的存储环境变量。
 
 ```sh
-kubectl -n broker exec -i deployment/cred-broker -- /cred-broker provision <<'JSON'
+kubectl -n cred-broker-integrated exec -i deployment/cred-broker -- /cred-broker provision <<'JSON'
 {
   "gatewayId": "okd-main",
   "clientURI": "spiffe://example.org/ns/gateways/sa/gateway",

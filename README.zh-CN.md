@@ -1,71 +1,33 @@
 # cred-broker
 
-**让 Agent 使用工具，无需把第三方 API Key 交给它。**
+[English](README.md)
 
-[English](README.md) · [首次接入](docs/getting-started.md) · [Helm 安装](charts/cred-broker/README.md) · [架构](docs/design/architecture.md) · [安全问题报告](SECURITY.md)
+cred-broker 让 AI 网关在调用 MCP 工具时自动注入用户的个人 API Key。Agent 只需持有 Gateway Key。
 
-Agent 只需持有 Gateway Key，就能通过 AI 网关调用 MCP 工具。每次调用时，cred-broker 根据用户为目标服务和工具设置的绑定，确认允许使用哪把个人 API Key。网关将这把密钥注入发往上游的请求。Agent 配置、提示词和工具参数里都无需填写这把密钥。
+## 解决什么问题
 
-小林和小周共用一个 MCP 入口，各自持有不同的 Gateway Key。他们分别将自己的搜索服务密钥绑定给 `query`，调用时各用各的账号和额度。小林在网页上轮换密钥后，下一次授权检查就会使用新版本，无需修改 Agent 配置或重启网关。
+小林和小周通过同一个 MCP 入口使用搜索工具。两人分别为这个工具绑定自己的 API Key，调用时各用各的账号和额度。以后更换密钥，也无需修改 Agent 配置。
 
-## 调用时发生了什么
+## 怎么安装
 
-```mermaid
-sequenceDiagram
-    participant A as Agent
-    participant G as AI Gateway
-    participant B as cred-broker
-    participant S as MCP 服务
-    A->>G: tools/call 和 Gateway Key
-    G->>G: 验证 Gateway Key
-    G->>B: 通过 mTLS 发送可信 Key 标识、目标和工具名
-    B->>B: 核对归属与绑定、读取凭据、提交审计
-    B-->>G: 返回认证头设置指令或拒绝
-    G->>G: 检查认证头与工具权限
-    G->>S: 携带个人 Bearer 凭据转发获准请求
-    S-->>G: 工具结果
-    G-->>A: 工具结果
-```
-
-- **每个工具都能单独指定账号。** 可把一把密钥批量绑定给多个工具，也可为不同工具选择不同账号。专用单目标后端还可单独配置工具发现使用的凭据。
-- **用户自行维护密钥。** 通过组织 OIDC 登录，添加、轮换、停用或删除个人密钥。管理页面和查询接口只返回元数据。
-- **逐次审计凭据授权。** cred-broker 在提供密钥前记录授权决策。个人凭据模式下，绑定缺失、取密失败或审计写入失败均拒绝使用密钥。网关继续负责发钥、工具权限和转发。
-- **默认只需部署一个服务。** SQLite 保存元数据，文件库用 AES-256-GCM 加密工具密钥，主密钥另行挂载。PostgreSQL 和 OpenBao 可独立选用。
-
-## 一条命令安装
-
-准备好 Helm 3、kubectl 和 Linux amd64 的 Kubernetes 集群，即可直接安装 [v0.1.0 预览版](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0)。Chart 按摘要拉取公开镜像。默认的 `standalone` 模式提供单用户凭据管理，无需预建数据库、密钥服务、存储类、网关或身份服务。
+准备好 Helm 3、kubectl 和 Linux amd64 的 Kubernetes 集群。
 
 ```sh
-helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz -n broker --create-namespace --wait
-kubectl -n broker exec deploy/cred-broker -c broker -- /cred-broker local-password
-kubectl -n broker port-forward svc/cred-broker-management 8443:8443
+helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz \
+  -n cred-broker --create-namespace --wait
 ```
 
-保持端口转发运行，打开 [https://127.0.0.1:8443](https://127.0.0.1:8443)，使用第二条命令输出的随机口令登录。自签证书和口令会在服务重启时更新。为 `search` 添加测试密钥，在 `local` 下绑定 `query`，然后轮换。此时凭据版本应变为 2，绑定仍然保留。单用户模式不会向上游发送请求。
+默认情况下，Pod 重建后数据会清空。需要保留数据时，首次安装加上 `--set persistence.enabled=true`。
 
-**需要保留数据？** 首次安装就加上 `--set persistence.enabled=true` 或 [values 文件](examples/persistent/values.yaml)，使用集群默认 StorageClass。默认的 `emptyDir` 会在 Pod 替换时丢失本地数据，后续启用 PVC 不会迁移旧数据。
+## 怎么使用
 
-## 接入 AI 网关
-
-首版提供 [Agentgateway 适配器](examples/agentgateway/README.md)。接入其他网关需要相应的适配器。
-
-在独立实例选择 `mode=integrated`，按[首次接入指南](docs/getting-started.md)配置 OIDC、TLS、网关客户端 CA 和主密钥。登记网关及目标，再将每个可信 Key 标识登记给所属用户。已有实例先看[升级说明](charts/cred-broker/README.md#旧版升级)。
-
-### 从源码验证端到端调用
-
-在 Linux amd64 上准备 Go 1.27.5、Make、Bash、OpenSSL 和 Docker，在仓库根目录运行以下命令。
+第一条命令显示登录口令。运行第二条命令后，保持端口转发开启。
 
 ```sh
-make standalone
+kubectl -n cred-broker exec deploy/cred-broker -c broker -- /cred-broker local-password
+kubectl -n cred-broker port-forward svc/cred-broker-management 8443:8443
 ```
 
-测试自动启动 Agentgateway v1.7.0 和 Broker，使用模拟的身份提供方、MCP 服务和测试密钥，核对实际收到的认证头、同一会话中的密钥轮换和撤销。输出 `PASS` 后自动退出并清理。无需集群或真实工具账号。
+打开 [https://127.0.0.1:8443](https://127.0.0.1:8443)，使用刚才的口令登录。页面使用自签证书。为 `search` 添加测试密钥，选择 `local`，将 `query` 绑定到这把密钥。
 
-## 适用范围
-
-- 已接入 Agentgateway，支持 Streamable HTTP、Bearer 凭据、`tools/call` 以及可选的 `tools/list`。上游需允许无个人密钥初始化，并对每次请求单独验证身份。
-- Broker、网关和上游能接触明文凭据。请仅接入不会回显凭据的可信上游，清理冲突认证头并在转发前校验注入结果。共用一把 Gateway Key 的客户端共用绑定。
-- 任一本地存储后端都仅支持单副本。备份时同步保存元数据和密文，原主密钥分开保管。见[部署与恢复](docs/operations.md)和[故障测试](docs/faults.md)。
-
-[用户指南](docs/self-service.md) · [管理接口](docs/api.md) · [验证结果](docs/validation.md) · [性能实测](docs/performance.md) · [变更记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [Apache-2.0](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.txt)
+默认的单用户模式可用于管理凭据，不会调用上游服务。要让 Agent 实际调用工具，请[接入 Agentgateway](docs/getting-started.md)，这是首版支持的 AI 网关。

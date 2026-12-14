@@ -7,9 +7,9 @@ Use Helm 3 and kubectl with a Linux amd64 Kubernetes cluster. The [v0.1.0 chart]
 以下命令直接使用公开的预览版 Chart。请使用独立命名空间。集群节点需能拉取 GHCR 镜像。若使用内部镜像，在 Helm 命令末尾加 `--set-string image="$IMAGE"`，将 `IMAGE` 设置为实际镜像地址。
 
 ```sh
-helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz -n broker-local --create-namespace --wait
-kubectl -n broker-local exec deploy/cred-broker -c broker -- /cred-broker local-password
-kubectl -n broker-local port-forward svc/cred-broker-management 8443:8443
+helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz -n cred-broker --create-namespace --wait
+kubectl -n cred-broker exec deploy/cred-broker -c broker -- /cred-broker local-password
+kubectl -n cred-broker port-forward svc/cred-broker-management 8443:8443
 ```
 
 Open [https://127.0.0.1:8443](https://127.0.0.1:8443) with the self-signed certificate. Use a test credential for `search` and bind it to `query`. The local key ID is an example. There is no live upstream or gateway listener. Passwords and sessions reset on process restart. Use `local-cert` in place of `local-password` to export the public certificate.
@@ -30,9 +30,9 @@ The following steps use a separate `mode=integrated` release for real gateway tr
 
 ## 1. Prepare the platform · 准备平台资源
 
-The example uses an existing namespace named `broker`. Use a dedicated test gateway first. Prepare an OIDC confidential client with an HTTPS redirect ending in `/callback`, a TLS certificate for the management hostname and the service name the gateway verifies, and the CA of the gateway client certificate.
+The example uses an existing namespace named `cred-broker-integrated`. Use a dedicated test gateway first. Prepare an OIDC confidential client with an HTTPS redirect ending in `/callback`, a TLS certificate for the management hostname and the service name the gateway verifies, and the CA of the gateway client certificate.
 
-平台准备独立的命名空间。为管理端准备受限 HTTPS 入口，部署后转发到 `cred-broker-management:8443`，保留 Host 和同源请求。网关连接 `cred-broker:9443`，使用客户端证书。Chart 不会创建网关、OIDC 服务或公开入口。
+平台预先创建独立的命名空间 `cred-broker-integrated`。为管理端准备受限 HTTPS 入口，部署后转发到 `cred-broker-management:8443`，保留 Host 和同源请求。网关连接 `cred-broker:9443`，使用客户端证书。Chart 不会创建网关、OIDC 服务或公开入口。
 
 Create a protected file outside the checkout with the four keys below, substituting actual values. Keep credentials out of Helm values, shell history and source control.
 
@@ -56,10 +56,10 @@ Set `PRIVATE` to the protected directory holding the files. Generate the master 
   : "${PRIVATE:?set PRIVATE to the protected directory}"
   test ! -e "$PRIVATE/master"
   openssl rand 32 > "$PRIVATE/master"
-  kubectl -n broker create secret generic cred-broker-master --from-file=master="$PRIVATE/master"
-  kubectl -n broker create secret generic cred-broker-env --from-env-file="$PRIVATE/broker.env"
-  kubectl -n broker create secret tls cred-broker-tls --cert="$PRIVATE/tls.crt" --key="$PRIVATE/tls.key"
-  kubectl -n broker create configmap cred-broker-gateway-ca --from-file=ca.crt="$PRIVATE/gateway-ca.crt"
+  kubectl -n cred-broker-integrated create secret generic cred-broker-master --from-file=master="$PRIVATE/master"
+  kubectl -n cred-broker-integrated create secret generic cred-broker-env --from-env-file="$PRIVATE/broker.env"
+  kubectl -n cred-broker-integrated create secret tls cred-broker-tls --cert="$PRIVATE/tls.crt" --key="$PRIVATE/tls.key"
+  kubectl -n cred-broker-integrated create configmap cred-broker-gateway-ca --from-file=ca.crt="$PRIVATE/gateway-ca.crt"
 )
 ```
 
@@ -68,10 +68,10 @@ Set `PRIVATE` to the protected directory holding the files. Generate the master 
 Run from the source directory to use the example values files and the resources created above. The example enables a 1Gi PVC and uses the default StorageClass. Set `persistence.storageClass` if your cluster has no default.
 
 ```sh
-helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz -n broker --wait \
+helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz -n cred-broker-integrated --wait \
   --set mode=integrated \
   -f examples/minimal/values.yaml -f examples/persistent/values.yaml
-kubectl -n broker get deploy,svc,pvc
+kubectl -n cred-broker-integrated get deploy,svc,pvc
 ```
 
 Expect one ready replica, two ClusterIP Services and a bound PVC. Check `/readyz` over HTTPS and sign in at the management hostname. For existing installations see the [upgrade instructions](../charts/cred-broker/README.md#旧版升级).
