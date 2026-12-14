@@ -4,7 +4,7 @@
 
 [English](README.md) · [首次接入](docs/getting-started.md) · [Helm 安装](charts/cred-broker/README.md) · [架构](docs/design/architecture.md) · [安全问题报告](SECURITY.md)
 
-cred-broker 与 Agentgateway 集成，在 MCP 网关层按请求注入个人凭据。Agent 只需持有 Gateway Key。工具调用获准后，网关将用户的第三方 API Key 加入发往上游的请求。Agent 配置、提示词和工具参数里都无需填写这把密钥。
+Agent 只需持有 Gateway Key，就能通过 AI 网关调用 MCP 工具。每次调用时，cred-broker 根据用户为目标服务和工具设置的绑定，确认允许使用哪把个人 API Key。网关将这把密钥注入发往上游的请求。Agent 配置、提示词和工具参数里都无需填写这把密钥。
 
 小林和小周共用一个 MCP 入口，各自持有不同的 Gateway Key。他们分别将自己的搜索服务密钥绑定给 `query`，调用时各用各的账号和额度。小林在网页上轮换密钥后，下一次授权检查就会使用新版本，无需修改 Agent 配置或重启网关。
 
@@ -13,7 +13,7 @@ cred-broker 与 Agentgateway 集成，在 MCP 网关层按请求注入个人凭�
 ```mermaid
 sequenceDiagram
     participant A as Agent
-    participant G as Agentgateway
+    participant G as AI Gateway
     participant B as cred-broker
     participant S as MCP 服务
     A->>G: tools/call 和 Gateway Key
@@ -32,8 +32,6 @@ sequenceDiagram
 - **逐次审计凭据授权。** cred-broker 在提供密钥前记录授权决策。个人凭据模式下，绑定缺失、取密失败或审计写入失败均拒绝使用密钥。网关继续负责发钥、工具权限和转发。
 - **默认只需部署一个服务。** SQLite 保存元数据，文件库用 AES-256-GCM 加密工具密钥，主密钥另行挂载。PostgreSQL 和 OpenBao 可独立选用。
 
-![在自助页面按工具绑定凭据](docs/images/bindings.png)
-
 ## 一条命令安装
 
 准备好 Helm 3、kubectl 和 Linux amd64 的 Kubernetes 集群，即可直接安装 [v0.1.0 预览版](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0)。Chart 按摘要拉取公开镜像。默认的 `standalone` 模式提供单用户凭据管理，无需预建数据库、密钥服务、存储类、网关或身份服务。
@@ -48,9 +46,11 @@ kubectl -n broker port-forward svc/cred-broker-management 8443:8443
 
 **需要保留数据？** 首次安装就加上 `--set persistence.enabled=true` 或 [values 文件](examples/persistent/values.yaml)，使用集群默认 StorageClass。默认的 `emptyDir` 会在 Pod 替换时丢失本地数据，后续启用 PVC 不会迁移旧数据。
 
-## 接入真实网关
+## 接入 AI 网关
 
-在独立实例选择 `mode=integrated`，按[首次接入指南](docs/getting-started.md)配置 OIDC、TLS、网关客户端 CA 和主密钥。登记网关及目标，再将每个可信 Key 标识登记给所属用户。参见 [Agentgateway 示例](examples/agentgateway/README.md)。已有实例先看[升级说明](charts/cred-broker/README.md#旧版升级)。
+首版提供 [Agentgateway 适配器](examples/agentgateway/README.md)。接入其他网关需要相应的适配器。
+
+在独立实例选择 `mode=integrated`，按[首次接入指南](docs/getting-started.md)配置 OIDC、TLS、网关客户端 CA 和主密钥。登记网关及目标，再将每个可信 Key 标识登记给所属用户。已有实例先看[升级说明](charts/cred-broker/README.md#旧版升级)。
 
 ### 从源码验证端到端调用
 

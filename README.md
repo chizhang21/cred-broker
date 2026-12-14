@@ -4,7 +4,7 @@
 
 [简体中文](README.zh-CN.md) · [Quickstart](docs/getting-started.md) · [Helm](charts/cred-broker/README.md) · [Architecture](docs/design/architecture.md) · [Security](SECURITY.md)
 
-cred-broker integrates with Agentgateway to inject personal API keys at the MCP gateway. The agent uses its Gateway Key. For each authorized tool call, the gateway adds the user's provider token to the upstream request. The token stays out of agent configuration, prompts and tool arguments.
+An agent calls MCP tools through an AI gateway using only its Gateway Key. For each call, cred-broker checks which personal API key the user has authorized for that target and tool. The gateway adds the key to the upstream request, keeping it out of the agent's configuration, prompts and tool arguments.
 
 Alice and Bob share one MCP endpoint. Each has a different Gateway Key and binds their own search account to `query`. The search service charges each account separately. When Alice rotates her token in the web UI, the next authorization check uses it without changing her agent or restarting the gateway.
 
@@ -13,7 +13,7 @@ Alice and Bob share one MCP endpoint. Each has a different Gateway Key and binds
 ```mermaid
 sequenceDiagram
     participant A as Agent
-    participant G as Agentgateway
+    participant G as AI Gateway
     participant B as cred-broker
     participant S as MCP server
     A->>G: tools/call + Gateway Key
@@ -32,8 +32,6 @@ sequenceDiagram
 - **Audit credential use at the gateway.** cred-broker records the authorization decision before releasing a credential. A missing binding, unreadable token or failed audit write blocks personal credential use. The gateway controls key issuance, tool access and forwarding.
 - **Start with one service.** SQLite stores metadata. AES-256-GCM protects tool credentials in files. Mount the master key separately. PostgreSQL and OpenBao are independently optional.
 
-![Selecting an account for specific tools in the Chinese-language web UI](docs/images/bindings.png)
-
 ## Install with Helm
 
 Use Helm 3 and kubectl with a Linux amd64 Kubernetes cluster. The [v0.1.0 preview](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0) chart pins the public image by digest. The default `standalone` mode starts a single-user management UI without a database server, vault, storage class, gateway or identity provider to set up.
@@ -48,9 +46,11 @@ Keep the tunnel open. Visit [https://127.0.0.1:8443](https://127.0.0.1:8443) and
 
 **Need to keep data?** Add `--set persistence.enabled=true` or the [persistent values file](examples/persistent/values.yaml) on first install to use the cluster's default StorageClass. Replacing the Pod deletes data in the default `emptyDir`. Enabling a PVC later does not migrate it.
 
-## Connect a real gateway
+## Connect an AI gateway
 
-Use a separate `mode=integrated` installation with OIDC, TLS, a gateway client CA and a master key. Register a gateway and target, then associate each verified key ID with its owner. See the [quickstart](docs/getting-started.md), [Agentgateway example](examples/agentgateway/README.md) and [upgrade guide](charts/cred-broker/README.md#旧版升级).
+The first release includes an adapter for [Agentgateway](examples/agentgateway/README.md). Other gateways need their own adapters.
+
+Use a separate `mode=integrated` installation with OIDC, TLS, a gateway client CA and a master key. Register a gateway and target, then associate each verified key ID with its owner. See the [quickstart](docs/getting-started.md) and [upgrade guide](charts/cred-broker/README.md#旧版升级).
 
 ### Run the end-to-end test from source
 
