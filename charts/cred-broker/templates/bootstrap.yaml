@@ -1,0 +1,45 @@
+{{- if and .Values.bootstrap.enabled (ne .Values.metadata.backend "postgres") }}
+{{- fail "bootstrap.enabled requires metadata.backend=postgres" }}
+{{- end }}
+{{- if and .Values.bootstrap.existingSecret (has .Values.bootstrap.existingSecret (append (values .Values.existingSecrets) "cred-broker-master")) }}
+{{- fail "bootstrap.existingSecret must be separate from all runtime Secrets" }}
+{{- end }}
+{{- if and .Values.bootstrap.enabled .Release.IsInstall }}
+{{- $secret := required "bootstrap.existingSecret is required for bootstrap" .Values.bootstrap.existingSecret }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "cred-broker.name" . }}-init-{{ randAlphaNum 5 | lower }}
+  labels:
+    {{- include "cred-broker.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-delete-policy: hook-succeeded,hook-failed
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 240
+  template:
+    metadata:
+      labels:
+        {{- include "cred-broker.labels" . | nindent 8 }}
+        app.kubernetes.io/component: bootstrap
+    spec:
+      {{- include "cred-broker.podSecurity" . | nindent 6 }}
+      restartPolicy: Never
+      containers:
+        - name: bootstrap
+          {{- include "cred-broker.container" . | nindent 10 }}
+          args: [bootstrap-db]
+          env:
+            - {name: METADATA_BACKEND, value: "postgres"}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret | quote }}
+                  key: DATABASE_URL
+          volumeMounts:
+            - {name: outbound, mountPath: /outbound, readOnly: true}
+      volumes:
+        - name: outbound
+          configMap: {name: {{ .Values.existingConfigMaps.outboundCA | quote }}, optional: true}
+{{- end }}

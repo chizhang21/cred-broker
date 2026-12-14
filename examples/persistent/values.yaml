@@ -1,0 +1,5 @@
+# Use one PVC for SQLite and encrypted files. Omit storageClass for the cluster default.
+persistence:
+  enabled: true
+  # size: 1Gi
+  # storageClass: fast

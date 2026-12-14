@@ -1,0 +1,10 @@
+# Existing, initialized PostgreSQL schema and OpenBao KV v2 mount.
+# The runtime environment Secret supplies DATABASE_URL, BAO_KV_URL and OIDC.
+mode: integrated
+metadata:
+  backend: postgres
+secrets:
+  backend: openbao
+existingSecrets:
+  env: cred-broker-env
+  bao: cred-broker-bao

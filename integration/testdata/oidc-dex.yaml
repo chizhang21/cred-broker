@@ -1,0 +1,25 @@
+# Isolated test fixture. Both issuers expose the same local identity.
+issuer: https://127.0.0.2:DEX_PORT/dex
+storage:
+  type: memory
+web:
+  https: 127.0.0.2:DEX_PORT
+  tlsCert: /dex/server.crt
+  tlsKey: /dex/server.key
+oauth2:
+  skipApprovalScreen: true
+staticClients:
+- id: broker
+  secret: oidc-test-client
+  name: Broker lab
+  redirectURIs: [https://127.0.0.1:8443/callback]
+enablePasswordDB: true
+staticPasswords:
+- email: alice@example.invalid
+  username: alice
+  userID: "5a01ec8f-bc0d-4015-8f89-6d0fe70917ad"
+  hash: &labPassword '$2a$10$RTHVl/axnJxmiXnqen09L.D13EV9b.MRx1zDazKwo/2d81KpFadd6'
+- email: bob@example.invalid
+  username: bob
+  userID: "729a276f-f417-46d9-ae03-3caf19a3c087"
+  hash: *labPassword

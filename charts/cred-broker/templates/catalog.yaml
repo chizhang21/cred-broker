@@ -1,0 +1,16 @@
+{{- range $target, $operations := .Values.toolCatalog }}
+{{- range $name := prepend $operations $target }}
+{{- if or (gt (len $name) 256) (eq (trim $name) "") }}
+{{- fail "tool catalog names must be nonblank and at most 256 bytes" }}
+{{- end }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "cred-broker.name" . }}-catalog
+  labels:
+    {{- include "cred-broker.labels" . | nindent 4 }}
+data:
+  tools.json: |-
+    {{ .Values.toolCatalog | mustToJson }}

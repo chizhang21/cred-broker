@@ -1,0 +1,102 @@
+config:
+  adminAddr: 127.0.0.1:15000
+  readinessAddr: 127.0.0.1:15021
+  statsAddr: 127.0.0.1:15020
+binds:
+- port: 18080
+  listeners:
+  - routes:
+    - policies:
+        apiKey: &gatewayKeys
+          mode: strict
+          keys:
+          - key: test-gw-a
+            metadata: {keyId: alice}
+          - key: test-gw-b
+            metadata: {keyId: bob}
+          - key: test-gw-missing
+            metadata: {}
+        requestHeaderModifier: &cleanHeaders
+          remove: [authorization, x-api-key, x-firecrawl-api-key, cookie]
+        mcpAuthorization:
+          rules:
+          - "mcp.tool.name != 'denied'"
+        mcpGuardrails:
+          processors:
+          - kind: remote
+            methods: {"tools/call": request}
+            host: 127.0.0.1:9443
+            failureMode: failClosed
+            requestHeaders:
+              allowed: [x-request-id]
+            metadata:
+              keyId: apiKey.keyId
+              backend: '"lab"'
+            policies: &brokerTransport
+              backendTLS:
+                root: /lab/ca.crt
+                cert: /lab/client.crt
+                key: /lab/client.key
+                hostname: broker
+              http:
+                requestTimeout: 1s
+          - kind: expression
+            methods: {"tools/call": request}
+            condition: >-
+              !( (mcp.tool.target == 'private' && 'authorization' in request.headers &&
+                size(request.headers.raw()['authorization']) == 1 &&
+                request.headers['authorization'].matches('^Bearer [a-zA-Z0-9._~+/-]+=*$')) ||
+                (mcp.tool.target == 'public' && !('authorization' in request.headers)) )
+            reject: Invalid tool credentials
+      backends:
+      - mcp:
+          targets:
+          - name: private
+            mcp:
+              host: https://127.0.0.1:18081/private
+            policies:
+              backendTLS: {root: /lab/ca.crt, hostname: upstream}
+          - name: public
+            mcp:
+              host: https://127.0.0.1:18081/public
+            policies:
+              backendTLS: {root: /lab/ca.crt, hostname: upstream}
+          - name: unknown
+            mcp:
+              host: https://127.0.0.1:18081/unknown
+            policies:
+              backendTLS: {root: /lab/ca.crt, hostname: upstream}
+- port: 18082
+  listeners:
+  - routes:
+    - policies:
+        apiKey: *gatewayKeys
+        requestHeaderModifier: *cleanHeaders
+        mcpGuardrails:
+          processors:
+          - kind: remote
+            methods: {"tools/list": request, "tools/call": request}
+            host: 127.0.0.1:9443
+            failureMode: failClosed
+            requestHeaders:
+              allowed: [x-request-id]
+            metadata:
+              keyId: apiKey.keyId
+              backend: '"firecrawl-only"'
+            policies: *brokerTransport
+          - kind: expression
+            methods: {"tools/list": request, "tools/call": request}
+            condition: >-
+              !('authorization' in request.headers &&
+                size(request.headers.raw()['authorization']) == 1 &&
+                request.headers['authorization'].matches('^Bearer fc-[a-zA-Z0-9._~-]+$'))
+            reject: Invalid personal credential
+      backends:
+      - mcp:
+          prefixMode: always
+          targets:
+          - name: firecrawl
+            mcp:
+              host: https://127.0.0.1:18081/discovery
+            policies:
+              backendTLS: {root: /lab/ca.crt, hostname: upstream}

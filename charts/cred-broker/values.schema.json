@@ -1,0 +1,78 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["image", "imagePullPolicy", "replicaCount", "mode", "metadata", "secrets", "persistence", "existingSecrets", "existingConfigMaps", "toolCatalog", "bootstrap"],
+  "definitions": {
+    "resourceName": {"type": "string", "maxLength": 253, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"},
+    "catalogName": {"type": "string", "maxLength": 256, "pattern": "\\S", "not": {"pattern": "[\u0000\r\n]"}}
+  },
+  "properties": {
+    "image": {"type": "string", "minLength": 1},
+    "imagePullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]},
+    "replicaCount": {"type": "integer", "minimum": 0},
+    "mode": {"enum": ["standalone", "integrated"]},
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["backend"],
+      "properties": {"backend": {"enum": ["sqlite", "postgres"]}}
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["backend"],
+      "properties": {"backend": {"enum": ["file", "openbao"]}}
+    },
+    "persistence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "size", "existingClaim", "fsGroup"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "size": {"type": "string", "pattern": "^[1-9][0-9]*([EPTGMK]i|[EPTGMk])?$"},
+        "storageClass": {"anyOf": [{"const": ""}, {"$ref": "#/definitions/resourceName"}]},
+        "existingClaim": {"anyOf": [{"const": ""}, {"$ref": "#/definitions/resourceName"}]},
+        "fsGroup": {"anyOf": [{"const": ""}, {"type": "integer", "minimum": 1, "maximum": 4294967294}]}
+      }
+    },
+    "existingSecrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["env", "tls", "bao", "master"],
+      "properties": {
+        "env": {"$ref": "#/definitions/resourceName"},
+        "tls": {"$ref": "#/definitions/resourceName"},
+        "master": {"anyOf": [{"const": ""}, {"$ref": "#/definitions/resourceName"}]},
+        "bao": {"$ref": "#/definitions/resourceName"}
+      }
+    },
+    "existingConfigMaps": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gatewayCA", "outboundCA"],
+      "properties": {
+        "gatewayCA": {"$ref": "#/definitions/resourceName"},
+        "outboundCA": {"$ref": "#/definitions/resourceName"}
+      }
+    },
+    "toolCatalog": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/definitions/catalogName"},
+      "additionalProperties": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {"$ref": "#/definitions/catalogName"}
+      }
+    },
+    "bootstrap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "existingSecret": {"anyOf": [{"const": ""}, {"$ref": "#/definitions/resourceName"}]}
+      }
+    }
+  }
+}

@@ -1,0 +1,78 @@
+# Replace the image and provision the referenced Secrets and CA in this namespace.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cred-broker
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: cred-broker}
+  template:
+    metadata:
+      labels: {app: cred-broker}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: broker
+        image: ghcr.io/chizhang21/cred-broker:0.1.0
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+          readOnlyRootFilesystem: true
+        ports:
+        - {name: management, containerPort: 8443}
+        - {name: runtime, containerPort: 9443}
+        envFrom:
+        - secretRef: {name: cred-broker-env}
+        env:
+        - {name: METADATA_BACKEND, value: postgres}
+        - {name: SECRETS_BACKEND, value: openbao}
+        - {name: TLS_CERT, value: /tls/tls.crt}
+        - {name: TLS_KEY, value: /tls/tls.key}
+        - {name: GATEWAY_CA, value: /trust/ca.crt}
+        - {name: BAO_TOKEN_FILE, value: /bao/token}
+        volumeMounts:
+        - {name: server, mountPath: /tls, readOnly: true}
+        - {name: clients, mountPath: /trust, readOnly: true}
+        - {name: bao, mountPath: /bao, readOnly: true}
+        - {name: outbound, mountPath: /outbound, readOnly: true}
+        readinessProbe:
+          httpGet: {scheme: HTTPS, port: management, path: /readyz}
+          timeoutSeconds: 3
+          periodSeconds: 5
+        livenessProbe:
+          httpGet: {scheme: HTTPS, port: management, path: /livez}
+          timeoutSeconds: 3
+          periodSeconds: 15
+      volumes:
+      - name: server
+        secret: {secretName: cred-broker-tls}
+      - name: clients
+        configMap: {name: cred-broker-gateway-ca}
+      - name: bao
+        secret:
+          secretName: cred-broker-bao
+          items: [{key: token, path: token}]
+      - name: outbound
+        configMap: {name: cred-broker-outbound-ca, optional: true}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: cred-broker}
+spec:
+  type: ClusterIP
+  selector: {app: cred-broker}
+  ports:
+  - {name: grpc, port: 9443, targetPort: runtime, appProtocol: grpc}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: cred-broker-management}
+spec:
+  type: ClusterIP
+  selector: {app: cred-broker}
+  ports:
+  - {name: https, port: 8443, targetPort: management}

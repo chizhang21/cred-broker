@@ -1,0 +1,6 @@
+# SQLite and encrypted files use emptyDir. Set persistence.enabled=true to keep data across Pods.
+# The picker uses upstream names. Bindings and gateway policies authorize calls.
+toolCatalog:
+  search:
+    - query
+    - fetch

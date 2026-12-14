@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: X.Y.Z matching Chart.yaml version and appVersion
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cred-broker-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+    uses: ./.github/workflows/ci.yml
+    with:
+      release_version: ${{ inputs.version }}
+
+  publish:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+        with:
+          version: v3.20.2
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: verified-image
+          path: ${{ runner.temp }}
+      - name: Load the checked image
+        run: |
+          docker load -i "$RUNNER_TEMP/cred-broker.tar"
+          docker tag cred-broker:ci "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/cred-broker:$VERSION"
+      - name: Publish to GHCR and pin the registry digest in the chart
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/cred-broker"
+          image="$repo:$VERSION"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          docker push "$image"
+          digest=$(docker image inspect "$image" | jq -er --arg prefix "$repo@" \
+            '.[0].RepoDigests[] | select(startswith($prefix)) | ltrimstr($prefix)')
+          bash hack/package.sh "$VERSION" "$GITHUB_REPOSITORY_OWNER" "$digest" \
+            "$RUNNER_TEMP/release" "$RUNNER_TEMP/cred-broker.cdx.json"
+          printf 'Published `%s@%s`\n' "$repo" "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cred-broker-${{ inputs.version }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error

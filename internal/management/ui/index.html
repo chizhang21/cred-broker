@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>凭据管理 · cred-broker</title>
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <a href="/" class="brand" aria-label="cred-broker 首页">
+        <svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#087b70"/>
+          <g stroke="white" fill="none" stroke-width="3.4" stroke-linecap="round">
+            <path d="M13 22l-1 1a5.5 5.5 0 01-1-9l5-5a5.5 5.5 0 018 0"/>
+            <path d="M23 14l1-1a5.5 5.5 0 011 9l-5 5a5.5 5.5 0 01-8 0" opacity=".68"/>
+            <path d="M14 22l8-8"/>
+          </g>
+        </svg>cred-broker
+      </a>
+      <nav hidden>
+        <a href="#credentials" id="nav-credentials">我的凭据</a>
+        <a href="#bindings" id="nav-bindings">工具绑定</a>
+      </nav>
+      <div id="account" class="row" hidden>
+        <button id="copy" class="quiet">复制用户 ID</button>
+        <button id="logout" class="outline">退出登录</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <p id="notice" role="status" aria-live="polite">正在读取账户…</p>
+    <noscript>请启用 JavaScript 使用凭据管理页面。</noscript>
+    <section id="welcome" hidden>
+      <div class="intro">
+        {{if .}}
+        <span class="eyebrow"><span class="dot"></span> 本地单用户模式</span>
+        <h1>试用凭据管理</h1>
+        <p>保存测试凭据，绑定示例工具。此模式不会向真实网关转发请求。服务重启后请重新获取登录口令。</p>
+        <form id="local-login" method="post" action="/login">
+          <label class="field"><span>登录口令</span>
+            <input id="local-password" name="password" type="password" autocomplete="current-password" required placeholder="粘贴当前实例的登录口令">
+          </label>
+          <button class="primary" type="submit">登录</button>
+        </form>
+        {{else}}
+        <span class="eyebrow"><span class="dot"></span> 个人工作台</span>
+        <h1>管理你的工具凭据</h1>
+        <p>使用组织账号登录，保存个人 API 密钥，为每个工具选择合适的凭据。Agent 只需配置网关 Key。</p>
+        <a class="primary login" href="/login?ui=1">使用组织账号登录 <span aria-hidden="true">→</span></a>
+        {{end}}
+      </div>
+      <svg class="art" viewBox="0 0 460 385" aria-hidden="true">
+        <defs>
+          <linearGradient id="tile" x2="0.85" y2="0.8"><stop stop-color="#42c5ae"/><stop offset="1" stop-color="#027168"/></linearGradient>
+          <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#b4d8cf"/></pattern>
+          <path id="plate" d="M115 170Q98 160 115 150L212 94Q230 84 248 94L345 150Q362 160 345 170L248 226Q230 236 212 226Z"/>
+        </defs>
+        <rect width="460" height="385" fill="url(#dots)"/>
+        <g fill="none" stroke="#60b4a6" stroke-width="2" stroke-linejoin="round">
+          <path stroke-dasharray="5 5" d="M24 276l116-68m192 0l104 61m-209-76V39M52 90l79 44m268-51l-96 56"/>
+          <g fill="#fff"><circle cx="24" cy="276" r="6"/><circle cx="436" cy="269" r="6"/><circle cx="227" cy="39" r="6"/><circle cx="52" cy="90" r="6"/><circle cx="399" cy="83" r="6"/></g>
+          <use href="#plate" y="94" fill="#b1dbd0" opacity=".6"/>
+          <use href="#plate" y="84" fill="#e0f5ed"/>
+          <use href="#plate" y="50" fill="#75c3b4"/>
+          <use href="#plate" y="42" fill="#bcf0df"/>
+          <use href="#plate" y="9" fill="#00655b" stroke="#00655b"/>
+          <use href="#plate" fill="url(#tile)" stroke="#37af9c"/>
+        </g>
+        <g fill="none" stroke="#fff" stroke-width="11" transform="matrix(.93 -.54 .93 .54 230 160)" stroke-linejoin="round">
+          <circle cx="-23" r="21"/><path d="M0 0h47v17m-18 0V0"/>
+        </g>
+      </svg>
+    </section>
+    <section id="workspace" hidden></section>
+  </main>
+  <dialog aria-labelledby="dialog-title">
+    <form id="editor" autocomplete="off">
+      <h2 id="dialog-title"></h2>
+      <div id="fields"></div>
+      <p id="dialog-error" role="alert" hidden></p>
+      <div class="actions"><button type="button" class="outline" id="cancel">取消</button><button class="primary" id="submit">确认</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

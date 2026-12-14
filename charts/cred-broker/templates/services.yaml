@@ -1,0 +1,27 @@
+{{- if eq .Values.mode "integrated" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cred-broker.name" . | quote }}
+  labels:
+    {{- include "cred-broker.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "cred-broker.selector" . | nindent 4 }}
+  ports:
+    - {name: grpc, port: 9443, targetPort: runtime, appProtocol: grpc}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cred-broker.name" . }}-management
+  labels:
+    {{- include "cred-broker.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "cred-broker.selector" . | nindent 4 }}
+  ports:
+    - {name: https, port: 8443, targetPort: management}

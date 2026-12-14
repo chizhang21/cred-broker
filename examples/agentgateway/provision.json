@@ -1,0 +1,10 @@
+{
+  "gatewayId": "okd-main",
+  "clientURI": "spiffe://example.org/ns/gateways/sa/gateway",
+  "registrarUserId": "<verified-registrar-uuid>",
+  "targetId": "search",
+  "backend": "tools",
+  "service": "search-server",
+  "mode": "Personal",
+  "discoveryEnabled": false
+}

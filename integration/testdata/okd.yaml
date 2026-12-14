@@ -1,0 +1,259 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: lab}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+  - from: [{podSelector: {}}]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: probe
+  labels: {app: probe}
+spec:
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  activeDeadlineSeconds: 600
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+  - name: probe
+    image: registry.access.redhat.com/ubi9/ubi-minimal:9.6
+    command: [sleep, "600"]
+    env:
+    - {name: BROKER_LAB, value: "1"}
+    - {name: BROKER_BIN, value: /work/broker}
+    - {name: TMPDIR, value: /work}
+    - {name: SSL_CERT_FILE, value: /lab/ca.crt}
+    - {name: GATEWAY_URL, value: "http://lab:8080/mcp"}
+    - {name: DISCOVERY_URL, value: "http://lab:8080/mcp/firecrawl"}
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities: {drop: [ALL]}
+      readOnlyRootFilesystem: true
+    volumeMounts:
+    - {name: work, mountPath: /work}
+    - {name: tls, mountPath: /lab, readOnly: true}
+  - name: postgres
+    image: postgres:17.6-bookworm
+    args: [postgres, -c, listen_addresses=127.0.0.1]
+    env:
+    - {name: POSTGRES_HOST_AUTH_METHOD, value: trust}
+    - {name: PGDATA, value: /pg/data}
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities: {drop: [ALL]}
+    volumeMounts:
+    - {name: pg, mountPath: /pg}
+    - {name: socket, mountPath: /var/run/postgresql}
+  - name: bao
+    image: openbao/openbao:2.5.0
+    command: [/bin/bao, server, -dev, -dev-listen-address=127.0.0.1:8200, -dev-root-token-id=lab-only, -dev-no-store-token]
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities: {drop: [ALL]}
+  volumes:
+  - {name: pg, emptyDir: {}}
+  - {name: socket, emptyDir: {}}
+  - {name: work, emptyDir: {}}
+  - {name: tls, secret: {secretName: server}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: broker}
+spec:
+  selector: {app: probe}
+  ports: [{name: grpc, port: 9443, appProtocol: grpc}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: upstream}
+spec:
+  selector: {app: probe}
+  ports: [{name: https, port: 18081}]
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: test-only}
+stringData:
+  alice: '{"key":"test-gw-a","metadata":{"keyId":"alice"}}'
+  bob: '{"key":"test-gw-b","metadata":{"keyId":"bob"}}'
+  missing: '{"key":"test-gw-missing","metadata":{}}'
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayParameters
+metadata: {name: lab}
+spec:
+  service:
+    spec: {type: ClusterIP}
+  deployment:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: agentgateway
+            securityContext:
+              runAsUser: LAB_UID
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: lab}
+spec:
+  gatewayClassName: agentgateway
+  infrastructure:
+    parametersRef: {group: agentgateway.dev, kind: AgentgatewayParameters, name: lab}
+  listeners:
+  - {name: http, port: 8080, protocol: HTTP}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: tools}
+spec:
+  parentRefs: [{name: lab}]
+  rules:
+  - matches:
+    - path: {type: Exact, value: /mcp}
+    backendRefs:
+    - {group: agentgateway.dev, kind: AgentgatewayBackend, name: tools}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata: {name: tools}
+spec:
+  mcp:
+    targets:
+    - name: private
+      static: &target
+        host: upstream.LAB_NAMESPACE.svc.cluster.local
+        port: 18081
+        path: /private
+        protocol: StreamableHTTP
+        policies:
+          tls:
+            sni: upstream
+            caCertificateRefs: [{name: test-ca}]
+    - name: public
+      static:
+        <<: *target
+        path: /public
+    - name: unknown
+      static:
+        <<: *target
+        path: /unknown
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: inbound}
+spec:
+  targetRefs:
+  - {group: gateway.networking.k8s.io, kind: Gateway, name: lab}
+  traffic:
+    apiKeyAuthentication:
+      mode: Strict
+      secretRef: {name: test-only}
+    headerModifiers:
+      request:
+        remove: [authorization, x-api-key, x-firecrawl-api-key, cookie]
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: check}
+spec:
+  targetRefs:
+  - {group: agentgateway.dev, kind: AgentgatewayBackend, name: tools}
+  backend:
+    mcp:
+      authorization:
+        policy:
+          matchExpressions: ["mcp.tool.name != 'denied'"]
+      guardrails:
+        processors:
+        - methods: {"tools/call": Request}
+          remote:
+            backendRef: {name: broker, port: 9443}
+            failureMode: FailClosed
+            allowedRequestHeaders: [x-request-id]
+            metadata:
+              keyId: apiKey.keyId
+              backend: '"lab"'
+        - methods: {"tools/call": Request}
+          expression:
+            condition: >-
+              !( (mcp.tool.target == 'private' && 'authorization' in request.headers &&
+                size(request.headers.raw()['authorization']) == 1 &&
+                request.headers['authorization'].matches('^Bearer [a-zA-Z0-9._~+/-]+=*$')) ||
+                (mcp.tool.target == 'public' && !('authorization' in request.headers)) )
+            reject: Invalid tool credentials
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: transport}
+spec:
+  targetRefs:
+  - {group: "", kind: Service, name: broker}
+  backend:
+    tls:
+      sni: broker
+      mtlsCertificateRef: [{name: gateway-client}]
+      caCertificateRefs: [{name: test-ca}]
+    http:
+      requestTimeout: 1s
+---
+# Test-only dedicated route. Never attach discovery injection to "tools".
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: firecrawl}
+spec:
+  parentRefs: [{name: lab}]
+  rules:
+  - matches:
+    - path: {type: Exact, value: /mcp/firecrawl}
+    backendRefs:
+    - {group: agentgateway.dev, kind: AgentgatewayBackend, name: firecrawl-only}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata: {name: firecrawl-only}
+spec:
+  mcp:
+    prefixMode: Always
+    targets:
+    - name: firecrawl
+      static:
+        host: upstream.LAB_NAMESPACE.svc.cluster.local
+        port: 18081
+        path: /discovery
+        protocol: StreamableHTTP
+        policies:
+          tls:
+            sni: upstream
+            caCertificateRefs: [{name: test-ca}]
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: discovery}
+spec:
+  targetRefs:
+  - {group: agentgateway.dev, kind: AgentgatewayBackend, name: firecrawl-only}
+  backend:
+    mcp:
+      guardrails:
+        processors:
+        - methods: {"tools/list": Request, "tools/call": Request}
+          remote:
+            backendRef: {name: broker, port: 9443}
+            failureMode: FailClosed
+            allowedRequestHeaders: [x-request-id]
+            metadata:
+              keyId: apiKey.keyId
+              backend: '"firecrawl-only"'
+        - methods: {"tools/list": Request, "tools/call": Request}
+          expression:
+            condition: >-
+              !('authorization' in request.headers &&
+                size(request.headers.raw()['authorization']) == 1 &&
+                request.headers['authorization'].matches('^Bearer fc-[a-zA-Z0-9._~-]+$'))
+            reject: Invalid personal credential

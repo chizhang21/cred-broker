@@ -1,0 +1,58 @@
+# Agentgateway v1.7.0, same namespace, dedicated test Gateway and backend.
+# Merge with existing authorization policies. Configure external resources first.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: search-inbound
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: okd-main}
+  traffic:
+    apiKeyAuthentication:
+      mode: Strict
+      secretRef: {name: gateway-keys}
+    headerModifiers:
+      request:
+        remove: [authorization, x-api-key, x-firecrawl-api-key, cookie]
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: search-credential
+spec:
+  targetRefs:
+    - {group: agentgateway.dev, kind: AgentgatewayBackend, name: tools}
+  backend:
+    mcp:
+      guardrails:
+        processors:
+          - methods: {"tools/call": Request}
+            remote:
+              backendRef: {name: cred-broker, port: 9443}
+              failureMode: FailClosed
+              allowedRequestHeaders: [x-request-id]
+              metadata:
+                keyId: apiKey.keyId
+                backend: '"tools"'
+          - methods: {"tools/call": Request}
+            expression:
+              condition: >-
+                !(mcp.tool.target == 'search-server' && 'authorization' in request.headers &&
+                  size(request.headers.raw()['authorization']) == 1 &&
+                  request.headers['authorization'].matches('^Bearer [a-zA-Z0-9._~+/-]+=*$'))
+              reject: Invalid tool credentials
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: search-broker-transport
+spec:
+  targetRefs:
+    - {group: "", kind: Service, name: cred-broker}
+  backend:
+    tls:
+      sni: cred-broker
+      mtlsCertificateRef: [{name: gateway-client}]
+      caCertificateRefs: [{name: broker-ca}]
+    http:
+      requestTimeout: 1s

@@ -1,0 +1,52 @@
+# Standalone catalog and optional read-only usage test. No static auth and no other targets.
+config:
+  adminAddr: 127.0.0.1:15000
+  readinessAddr: 127.0.0.1:15021
+  statsAddr: 127.0.0.1:15020
+binds:
+- port: 18080
+  listeners:
+  - routes:
+    - policies:
+        apiKey:
+          mode: strict
+          keys:
+          - key: __ALICE__
+            metadata: {keyId: alice}
+          - key: __BOB__
+            metadata: {keyId: bob}
+        requestHeaderModifier:
+          remove: [authorization, x-api-key, x-firecrawl-api-key, cookie]
+        mcpGuardrails:
+          processors:
+          - kind: remote
+            methods: {"tools/list": request, "tools/call": request}
+            host: 127.0.0.1:9443
+            failureMode: failClosed
+            requestHeaders:
+              allowed: [x-request-id]
+            metadata:
+              keyId: apiKey.keyId
+              backend: '"firecrawl-only"'
+            policies:
+              backendTLS:
+                root: /lab/ca.crt
+                cert: /lab/client.crt
+                key: /lab/client.key
+                hostname: broker
+              http:
+                requestTimeout: 1s
+          - kind: expression
+            methods: {"tools/list": request, "tools/call": request}
+            condition: >-
+              !('authorization' in request.headers &&
+                size(request.headers.raw()['authorization']) == 1 &&
+                request.headers['authorization'].matches('^Bearer fc-[a-zA-Z0-9._~-]+$'))
+            reject: Invalid personal credential
+      backends:
+      - mcp:
+          prefixMode: always
+          targets:
+          - name: firecrawl
+            mcp:
+              host: https://mcp.firecrawl.dev:443/v2/mcp

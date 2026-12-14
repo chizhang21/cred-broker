@@ -1,0 +1,166 @@
+{{- $file := eq .Values.secrets.backend "file" -}}
+{{- $sqlite := eq .Values.metadata.backend "sqlite" -}}
+{{- $local := or $file $sqlite -}}
+{{- $single := eq .Values.mode "standalone" -}}
+{{- $autoKey := and $single (not .Values.existingSecrets.master) -}}
+{{- $initKey := and $autoKey .Values.persistence.enabled -}}
+{{- $master := default "cred-broker-master" .Values.existingSecrets.master -}}
+{{- if and $single (not (and $sqlite $file)) }}
+  {{- fail "external backends require mode=integrated" }}
+{{- end }}
+{{- if and (ne $sqlite $file) (not .Values.persistence.enabled) }}
+  {{- fail "mixed storage requires persistence.enabled=true to keep local and external data paired" }}
+{{- end }}
+{{- if and $local (gt (int .Values.replicaCount) 1) }}
+  {{- fail "sqlite or file storage supports at most one replica" }}
+{{- end }}
+{{- if and $local .Values.persistence.existingClaim (not .Values.persistence.enabled) }}
+  {{- fail "set persistence.enabled=true to use persistence.existingClaim" }}
+{{- end }}
+{{- if and $file (not $autoKey) (has $master (list .Values.existingSecrets.env .Values.existingSecrets.tls .Values.existingSecrets.bao)) }}
+  {{- fail "existingSecrets.master must be a dedicated Secret" }}
+{{- end }}
+{{- if .Release.IsUpgrade }}
+  {{- with lookup "apps/v1" "Deployment" .Release.Namespace (include "cred-broker.name" .) }}
+    {{- include "cred-broker.checkUpgrade" (dict "root" $ "previous" .) }}
+  {{- end }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cred-broker.name" . | quote }}
+  labels:
+    {{- include "cred-broker.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  {{- if $local }}
+  strategy: {type: Recreate}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "cred-broker.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cred-broker.selector" . | nindent 8 }}
+      annotations:
+        checksum/catalog: {{ .Values.toolCatalog | mustToJson | sha256sum | quote }}
+    spec:
+      {{- include "cred-broker.podSecurity" . | nindent 6 }}
+      {{- if and $local (or .Values.persistence.fsGroup (not (.Capabilities.APIVersions.Has "security.openshift.io/v1"))) }}
+        fsGroup: {{ default 65532 .Values.persistence.fsGroup }}
+        fsGroupChangePolicy: OnRootMismatch
+      {{- end }}
+      {{- if $initKey }}
+      serviceAccountName: {{ include "cred-broker.name" . }}-local-master
+      initContainers:
+        - name: init-master
+          {{- include "cred-broker.container" . | nindent 10 }}
+          args: [init-master]
+          env:
+            - {name: MASTER_SECRET_NAME, value: {{ include "cred-broker.name" . }}-local-master}
+          volumeMounts:
+            - {name: api, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+            - {name: data, mountPath: /data, readOnly: true}
+            - {name: master, mountPath: /keys}
+      {{- end }}
+      containers:
+        - name: broker
+          {{- include "cred-broker.container" . | nindent 10 }}
+          ports:
+            - {name: management, containerPort: 8443}
+            {{- if not $single }}
+            - {name: runtime, containerPort: 9443}
+          envFrom:
+            - secretRef: {name: {{ .Values.existingSecrets.env | quote }}}
+            {{- end }}
+          env:
+            - {name: CRED_BROKER_MODE, value: {{ .Values.mode | quote }}}
+            - {name: METADATA_BACKEND, value: {{ .Values.metadata.backend | quote }}}
+            - {name: SECRETS_BACKEND, value: {{ .Values.secrets.backend | quote }}}
+            {{- if $local }}
+            - {name: DATA_DIR, value: /data}
+            {{- end }}
+            {{- if not $single }}
+            - {name: TLS_CERT, value: /tls/tls.crt}
+            - {name: TLS_KEY, value: /tls/tls.key}
+            - {name: GATEWAY_CA, value: /trust/ca.crt}
+            {{- end }}
+            {{- if and $autoKey (not $initKey) }}
+            - {name: MASTER_KEY_FILE, value: /run/cred-broker/master}
+            {{- else if $file }}
+            - {name: MASTER_KEY_FILE, value: /keys/master}
+            {{- else }}
+            - {name: BAO_TOKEN_FILE, value: /bao/token}
+            {{- end }}
+            - {name: TOOL_CATALOG_FILE, value: /catalog/tools.json}
+          volumeMounts:
+            {{- if $single }}
+            - {name: login, mountPath: /run/cred-broker}
+            {{- else }}
+            - {name: server, mountPath: /tls, readOnly: true}
+            - {name: clients, mountPath: /trust, readOnly: true}
+            - {name: outbound, mountPath: /outbound, readOnly: true}
+            {{- end }}
+            {{- if $local }}
+            - {name: data, mountPath: /data}
+            {{- end }}
+            {{- if and $file (or $initKey (not $autoKey)) }}
+            - {name: master, mountPath: /keys, readOnly: true}
+            {{- else if not $file }}
+            - {name: bao, mountPath: /bao, readOnly: true}
+            {{- end }}
+            - {name: catalog, mountPath: /catalog, readOnly: true}
+          readinessProbe:
+            httpGet: {scheme: HTTPS, port: management, path: /readyz}
+            timeoutSeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {scheme: HTTPS, port: management, path: /livez}
+            timeoutSeconds: 3
+            periodSeconds: 15
+      volumes:
+        {{- if $single }}
+        - name: login
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        {{- else }}
+        - name: server
+          secret: {secretName: {{ .Values.existingSecrets.tls | quote }}}
+        - name: clients
+          configMap: {name: {{ .Values.existingConfigMaps.gatewayCA | quote }}}
+        - name: outbound
+          configMap: {name: {{ .Values.existingConfigMaps.outboundCA | quote }}, optional: true}
+        {{- end }}
+        {{- if $local }}
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim: {claimName: {{ include "cred-broker.claim" . | quote }}}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
+        {{- if $initKey }}
+        - name: api
+          projected:
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 600}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+              - downwardAPI:
+                  items: [{path: namespace, fieldRef: {fieldPath: metadata.namespace}}]
+        - name: master
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        {{- else if and $file (not $autoKey) }}
+        - name: master
+          secret:
+            secretName: {{ $master | quote }}
+            items: [{key: master, path: master, mode: 0440}]
+        {{- else if not $file }}
+        - name: bao
+          secret:
+            secretName: {{ .Values.existingSecrets.bao | quote }}
+            items: [{key: token, path: token}]
+        {{- end }}
+        - name: catalog
+          configMap: {name: {{ include "cred-broker.name" . }}-catalog}

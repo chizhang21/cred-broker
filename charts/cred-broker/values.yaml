@@ -1,0 +1,36 @@
+# The release build sets the lowercase GHCR owner and release tag.
+image: ghcr.io/chizhang21/cred-broker:0.1.0
+imagePullPolicy: IfNotPresent
+replicaCount: 1
+mode: standalone # standalone: local owner and HTTPS. integrated: OIDC and gateway mTLS.
+
+# Select independently. Existing releases must retain their original backends.
+metadata:
+  backend: sqlite # sqlite | postgres
+secrets:
+  backend: file # file | openbao
+
+# SQLite and encrypted files share /data. The default emptyDir is lost on Pod replacement.
+persistence:
+  enabled: false # Set true before storing data you need to keep.
+  size: 1Gi
+  storageClass: "" # Omit or leave empty to use the cluster default for new PVCs.
+  existingClaim: "" # With enabled: true, mount this PVC instead of creating one.
+  fsGroup: "" # Auto: 65532 on Kubernetes, assigned by SCC on OpenShift.
+
+# Integrated mode uses these resources in the release namespace.
+existingSecrets:
+  env: cred-broker-env
+  tls: cred-broker-tls
+  master: "" # Optional in standalone. Integrated file storage defaults to cred-broker-master.
+  bao: cred-broker-bao
+existingConfigMaps:
+  gatewayCA: cred-broker-gateway-ca
+  outboundCA: cred-broker-outbound-ca # Optional, mounted at /outbound.
+
+# Non-secret tool names grouped by targetId.
+toolCatalog: {}
+
+bootstrap:
+  enabled: false # PostgreSQL only
+  existingSecret: "" # Dedicated owner DATABASE_URL for first install only.
