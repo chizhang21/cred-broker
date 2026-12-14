@@ -36,12 +36,10 @@ sequenceDiagram
 
 ## 一条命令安装
 
-在仓库根目录运行以下命令，需要 Helm 3、kubectl 和 Linux amd64 集群。默认的 `standalone` 单用户模式可直接体验凭据管理，无需提前准备 OIDC、网关、证书、Secret、数据库、密钥服务或存储类。
-
-**首个公开镜像可用前**，请先[准备集群可拉取的镜像](docs/getting-started.md)，在 Helm 命令中追加 `--set-string image="$IMAGE"`。使用 [0.1.0 预览版](docs/releases/v0.1.0.md)的 Chart 压缩包时，将 `./charts/cred-broker` 替换为 `./cred-broker-0.1.0.tgz`。
+准备好 Helm 3、kubectl 和 Linux amd64 的 Kubernetes 集群，即可直接安装 [v0.1.0 预览版](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0)。Chart 按摘要拉取公开镜像。默认的 `standalone` 模式提供单用户凭据管理，无需预建数据库、密钥服务、存储类、网关或身份服务。
 
 ```sh
-helm upgrade --install cred-broker ./charts/cred-broker -n broker --create-namespace --wait
+helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz -n broker --create-namespace --wait
 kubectl -n broker exec deploy/cred-broker -c broker -- /cred-broker local-password
 kubectl -n broker port-forward svc/cred-broker-management 8443:8443
 ```

@@ -2,29 +2,21 @@
 
 ## Single-user install · 单用户安装
 
-Use a Linux amd64 image your cluster can pull. Before the public release, build a copy in a registry you control. The example below uses a placeholder registry. Change it before running the commands. Skip building and pushing if the image is already available.
+Use Helm 3 and kubectl with a Linux amd64 Kubernetes cluster. The [v0.1.0 chart](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0) pins the public GHCR image by digest. The first command deploys the service, the second prints a random local password, and the third opens a loopback tunnel.
 
-首次公开发布前可使用组织的内部仓库，按实际地址替换示例。已有镜像时只需设置 `IMAGE` 并从 Helm 安装步骤开始。集群节点需要能拉取该镜像。
-
-```sh
-IMAGE=registry.example.org/team/cred-broker:0.1.0
-docker build --platform linux/amd64 -t "$IMAGE" .
-docker push "$IMAGE"
-```
-
-For an isolated first run, use an empty namespace. The only application image is cred-broker. The first command deploys the service, the second prints a random local password, and the third opens a loopback tunnel.
+以下命令直接使用公开的预览版 Chart。请使用独立命名空间。集群节点需能拉取 GHCR 镜像。若使用内部镜像，在 Helm 命令末尾加 `--set-string image="$IMAGE"`，将 `IMAGE` 设置为实际镜像地址。
 
 ```sh
-helm upgrade --install cred-broker ./charts/cred-broker -n broker-local --create-namespace --wait --set-string image="$IMAGE"
+helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz -n broker-local --create-namespace --wait
 kubectl -n broker-local exec deploy/cred-broker -c broker -- /cred-broker local-password
 kubectl -n broker-local port-forward svc/cred-broker-management 8443:8443
 ```
 
 Open [https://127.0.0.1:8443](https://127.0.0.1:8443) with the self-signed certificate. Use a test credential for `search` and bind it to `query`. The local key ID is an example. There is no live upstream or gateway listener. Passwords and sessions reset on process restart. Use `local-cert` in place of `local-password` to export the public certificate.
 
-默认 `mode=standalone` 无需预建应用资源。登录后试用保存、绑定、轮换和删除。首条命令默认使用 `emptyDir`，替换 Pod 时删除本地数据。要保留数据，首次安装就加 `-f examples/persistent/values.yaml`。这一项会启用 PVC 和独立的 Kubernetes 主密钥 Secret。省略存储类时使用集群默认 StorageClass。既有数据不会从临时目录自动迁移。
+默认 `mode=standalone` 无需预建应用资源。登录后试用保存、绑定、轮换和删除。首条命令默认使用 `emptyDir`，替换 Pod 时删除本地数据。要保留数据，首次安装就加 `--set persistence.enabled=true`。这一项会启用 PVC 和独立的 Kubernetes 主密钥 Secret。省略存储类时使用集群默认 StorageClass。既有数据不会从临时目录自动迁移。
 
-For persistence, add `-f examples/persistent/values.yaml` on first install. The default `emptyDir` loses data when the Pod is replaced. See [storage and reinstallation](../charts/cred-broker/README.md#开启持久化).
+For persistence, add `--set persistence.enabled=true` on first install. The default `emptyDir` loses data when the Pod is replaced. See [storage and reinstallation](../charts/cred-broker/README.md#开启持久化).
 
 ## Local check · 本地验证
 
@@ -73,11 +65,11 @@ Set `PRIVATE` to the protected directory holding the files. Generate the master 
 
 ## 2. Install · 安装
 
-For a real gateway use the pre-created resources above. The example enables a 1Gi PVC and uses the default StorageClass. Set `persistence.storageClass` if your cluster has no default.
+Run from the source directory to use the example values files and the resources created above. The example enables a 1Gi PVC and uses the default StorageClass. Set `persistence.storageClass` if your cluster has no default.
 
 ```sh
-helm upgrade --install cred-broker ./charts/cred-broker -n broker --wait \
-  --set-string image="$IMAGE" --set mode=integrated \
+helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz -n broker --wait \
+  --set mode=integrated \
   -f examples/minimal/values.yaml -f examples/persistent/values.yaml
 kubectl -n broker get deploy,svc,pvc
 ```

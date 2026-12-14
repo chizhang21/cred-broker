@@ -6,7 +6,7 @@ cred-broker 与 Agentgateway 集成，在网关转发时注入个人 API Key，A
 
 ## 默认安装
 
-从仓库根目录运行。使用发布包时，将 `CHART` 改为下载的 `.tgz` 文件路径。**首次公开发布前**，请将 `IMAGE` 替换为集群能拉取的自建镜像，并在 Helm 命令中加上 `--set-string image="$IMAGE"`。使用已发布的 Chart 可直接采用包内镜像。
+从仓库根目录运行。使用[预览版发布包](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0)时，将 `CHART` 设置为下载的 `.tgz` 路径。发布包已锁定镜像摘要。若使用内部镜像，请将 `IMAGE` 设为节点可拉取的地址，并在 Helm 命令中追加 `--set-string image="$IMAGE"`。
 
 ```sh
 CHART=./charts/cred-broker

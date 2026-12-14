@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased preview)
+## [0.1.0](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0) (preview, 2026-12-14)
 
 See the [preview release notes](docs/releases/v0.1.0.md) for installation and a quick verification.
 

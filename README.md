@@ -36,12 +36,10 @@ sequenceDiagram
 
 ## Install with Helm
 
-Run these commands from the repository root with Helm 3, kubectl and a Linux amd64 cluster. The default `standalone` mode starts a single-user management UI. You can try credential management without provisioning a database, vault, storage class, gateway or identity provider.
-
-**Before the first public image is available**, [build or choose an image](docs/getting-started.md) your nodes can pull and append `--set-string image="$IMAGE"` to the Helm command. If you downloaded the [0.1.0 preview](docs/releases/v0.1.0.md) chart, replace `./charts/cred-broker` with `./cred-broker-0.1.0.tgz`.
+Use Helm 3 and kubectl with a Linux amd64 Kubernetes cluster. The [v0.1.0 preview](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0) chart pins the public image by digest. The default `standalone` mode starts a single-user management UI without a database server, vault, storage class, gateway or identity provider to set up.
 
 ```sh
-helm upgrade --install cred-broker ./charts/cred-broker -n broker --create-namespace --wait
+helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz -n broker --create-namespace --wait
 kubectl -n broker exec deploy/cred-broker -c broker -- /cred-broker local-password
 kubectl -n broker port-forward svc/cred-broker-management 8443:8443
 ```
