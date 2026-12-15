@@ -1,10 +1,10 @@
 # 验证范围与限制
 
-以下结果来自 0.1.0 预览版的开发与回归测试。测试基于 Linux amd64、Agentgateway v1.7.0、PostgreSQL 17.6、OpenBao 2.5.0 和 Dex v2.43.1。除单列的 Firecrawl 实验外，均使用测试凭据与模拟 MCP 上游。复现步骤见[验证命令](testing.md)。
+以下结果来自 v0.1.0 的开发与回归测试。测试基于 Linux amd64、Agentgateway v1.7.0、PostgreSQL 17.6、OpenBao 2.5.0 和 Dex v2.43.1。除单列的 Firecrawl 实验外，均使用测试凭据与模拟 MCP 上游。复现步骤见[验证命令](testing.md)。
 
 ## v0.1.0 发布验收
 
-从 [GitHub 预发布页](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0) 匿名下载 Chart、SBOM 和 SHA256SUMS，校验文件后逐一与 [Actions 产物](https://github.com/chizhang21/cred-broker/actions/runs/49293176535) 比对。GHCR 的 `0.1.0` 标签和 Chart 指定的摘要均可匿名拉取，镜像内程序与源码构建的版本逐字节一致。
+v0.1.0 正式版沿用预览版的 Git 标签、镜像和全部发布附件。从 [GitHub 发布页](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0) 匿名下载 Chart、SBOM 和 SHA256SUMS，校验文件后逐一与 [Actions 产物](https://github.com/chizhang21/cred-broker/actions/runs/49293176535) 比对。GHCR 的 `0.1.0` 标签和 Chart 指定的摘要均可匿名拉取，镜像内程序与源码构建的版本逐字节一致。
 
 在未预装 Broker 镜像的 Kind 集群（Kubernetes v1.37.0，Linux amd64）安装发布包，核对 Pod 的实际镜像摘要。使用 Chrome 登录、添加凭据、绑定 `query` 并轮换。确认原 Pod 升级后版本和绑定仍在，替换 Pod 后默认数据清空。另测启用持久化后重建、升级、保留卷和主密钥重装，以及从公开 Chart URL 直接安装。此项验证单用户模式，网关注入见下方集成测试。
 

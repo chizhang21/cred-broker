@@ -1,8 +1,8 @@
 # Changelog
 
-## [0.1.0](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0) (preview, 2026-12-14)
+## [0.1.0](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0) (2026-12-16)
 
-See the [preview release notes](docs/releases/v0.1.0.md) for installation and a quick verification.
+First stable release. The image and release assets are identical to the December 14 preview. Existing v0.1.0 installations need no upgrade. See the [release notes](docs/releases/v0.1.0.md) for installation and verification.
 
 ### Features
 

@@ -27,7 +27,7 @@ flowchart LR
 
 The default `standalone` mode lets one user try credential management. It does not forward tool calls or expose an API to retrieve stored keys. For live calls, see [Integrate with Agentgateway](#integrate-with-agentgateway).
 
-Use Helm 3 and kubectl with a Linux amd64 Kubernetes cluster. Built-in SQLite stores metadata and encrypted files hold the API keys. No external database or vault is required.
+Install [v0.1.0](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0) with Helm 3 and kubectl on a Linux amd64 Kubernetes cluster. Built-in SQLite stores metadata and encrypted files hold the API keys. No external database or vault is required.
 
 ```sh
 helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz \

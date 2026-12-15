@@ -27,7 +27,7 @@ flowchart LR
 
 默认的 `standalone` 模式供单人体验凭据管理，不转发工具调用，也不提供读取密钥明文的接口。要让 Agent 实际调用工具，请直接看[接入 Agentgateway](#接入-agentgateway)。
 
-准备好 Helm 3、kubectl 和 Linux amd64 的 Kubernetes 集群。内置 SQLite 保存元数据，密钥加密后存入文件，无需额外部署数据库或密钥服务。
+使用 Helm 3 和 kubectl 在 Linux amd64 的 Kubernetes 集群上安装 [v0.1.0](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0)。内置 SQLite 保存元数据，密钥加密后存入文件，无需额外部署数据库或密钥服务。
 
 ```sh
 helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz \

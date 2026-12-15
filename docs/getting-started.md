@@ -4,7 +4,7 @@
 
 Use Helm 3 and kubectl with a Linux amd64 Kubernetes cluster. The [v0.1.0 chart](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0) pins the public GHCR image by digest. The first command deploys the service, the second prints a random local password, and the third opens a loopback tunnel.
 
-以下命令直接使用公开的预览版 Chart。请使用独立命名空间。集群节点需能拉取 GHCR 镜像。若使用内部镜像，在 Helm 命令末尾加 `--set-string image="$IMAGE"`，将 `IMAGE` 设置为实际镜像地址。
+以下命令直接使用 v0.1.0 正式版 Chart。请使用独立命名空间。集群节点需能拉取 GHCR 镜像。若使用内部镜像，在 Helm 命令末尾加 `--set-string image="$IMAGE"`，将 `IMAGE` 设置为实际镜像地址。
 
 ```sh
 helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz -n cred-broker --create-namespace --wait
