@@ -1,13 +1,16 @@
-{{- if eq .Values.mode "standalone" }}
-Single-user HTTPS management. No external gateway is connected.
+{{- if eq (include "cred-broker.mode" .Values.mode) "local" }}
+Local management login over HTTPS.
 Read the random password, then keep the port forward open:
   kubectl -n {{ .Release.Namespace }} exec deployment/{{ include "cred-broker.name" . }} -c broker -- /cred-broker local-password
   kubectl -n {{ .Release.Namespace }} port-forward service/{{ include "cred-broker.name" . }}-management 8443:8443
 Open https://127.0.0.1:8443/ using the self-signed certificate.
 The login password and certificate change on every process start.
+To connect a gateway, create TLS Secret {{ .Values.existingSecrets.tls }} and client CA ConfigMap {{ .Values.existingConfigMaps.gatewayCA }}.
+Register the verified key ID and target with /cred-broker provision. See examples/agentgateway.
 {{- else }}
-Integrated mode uses OIDC for management and mTLS for gateway requests.
+Management login uses OIDC.
 {{- end }}
+Gateway checks use mTLS at {{ include "cred-broker.name" . }}:9443. Connections require a trusted client certificate.
 {{- if or (eq .Values.metadata.backend "sqlite") (eq .Values.secrets.backend "file") }}
 {{- if .Values.persistence.enabled }}
 Back up PVC {{ include "cred-broker.claim" . }} and retain the matching key material separately.

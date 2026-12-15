@@ -4,6 +4,14 @@
 
 先阅读[架构与调用边界](docs/design/architecture.md)。为修复的问题添加能复现的用例。PR 请说明行为变化、受影响的存储组合、升级方法和已执行的测试。安全问题按 [SECURITY.md](SECURITY.md) 私下报告。
 
+| 要改的行为 | 代码和示例 |
+| --- | --- |
+| 归属、绑定、授权和审计 | [internal/broker](internal/broker/)，运行时入口为 `Broker.Check` |
+| 网关协议和认证头注入 | [internal/agentgateway](internal/agentgateway/) 将 ExtMCP 请求映射成 `broker.Call`，再将决定转成网关指令。[接入示例](examples/agentgateway/) |
+| 密钥读写与销毁 | [加密文件](internal/filestore/) 和 [OpenBao](internal/openbao/) 实现同一 `broker.SecretStore`。[OpenBao 示例](examples/openbao/) |
+| 登录、管理 API 和页面 | [internal/management](internal/management/) |
+| 启动、配置与部署 | [cmd/cred-broker](cmd/cred-broker/) 组装上述组件。[Helm Chart](charts/cred-broker/) 只安装 Broker |
+
 推荐在 Linux 上使用 go.mod 指定的 Go 版本、Python 3、Helm 3、Docker、OpenSSL 和 Bash。常规检查使用合成账号，不需要集群访问权。
 
 ```sh

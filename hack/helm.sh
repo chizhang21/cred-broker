@@ -13,11 +13,17 @@ grep -Fq 'name: METADATA_BACKEND, value: "postgres"' <<<"$legacy"
 grep -Fq 'name: SECRETS_BACKEND, value: "openbao"' <<<"$legacy"
 [[ "$legacy" != *'kind: PersistentVolumeClaim'* ]]
 defaults=$(helm template cred-broker "$chart")
-[[ $(grep -c '^kind: ' <<<"$defaults") == 3 ]]
-[[ $(grep -c '^kind: Service$' <<<"$defaults") == 1 ]]
+[[ $(helm template cred-broker "$chart" -f examples/full/values.yaml) == "$defaults" ]]
+[[ $(helm template cred-broker "$chart" --set mode=standalone) == "$defaults" ]]
+[[ $(grep -c '^kind: ' <<<"$defaults") == 4 ]]
+[[ $(grep -c '^kind: Service$' <<<"$defaults") == 2 ]]
 grep -qx '  type: ClusterIP' <<<"$defaults"
-grep -Fq 'name: CRED_BROKER_MODE, value: "standalone"' <<<"$defaults"
-[[ "$defaults" != *secretRef* && "$defaults" != *secretName* && "$defaults" != *9443* && "$defaults" != *GATEWAY_CA* ]]
+grep -Fq 'name: CRED_BROKER_MODE, value: "local"' <<<"$defaults"
+grep -Fq 'name: grpc, port: 9443, targetPort: runtime' <<<"$defaults"
+grep -Fq 'name: GATEWAY_CA, value: /trust/ca.crt' <<<"$defaults"
+grep -Fq 'secretName: "cred-broker-tls", optional: true' <<<"$defaults"
+grep -Fq 'name: "cred-broker-gateway-ca", optional: true' <<<"$defaults"
+[[ "$defaults" != *secretRef* && "$defaults" != *envFrom* && "$defaults" != *outbound* ]]
 [[ "$defaults" != *initContainers* && "$defaults" != *serviceAccountToken* ]]
 grep -qx '  name: cred-broker-management' <<<"$defaults"
 [[ "$defaults" != *'kind: Job'* && "$defaults" != *'kind: Secret'* ]]
@@ -29,7 +35,10 @@ grep -Fq 'name: MASTER_KEY_FILE, value: /run/cred-broker/master' <<<"$defaults"
 grep -Fq 'name: login, mountPath: /run/cred-broker' <<<"$defaults"
 integrated=$(helm template cred-broker "$chart" --set mode=integrated)
 [[ $(grep -c '^kind: Service$' <<<"$integrated") == 2 ]]
-grep -Fq 'name: CRED_BROKER_MODE, value: "integrated"' <<<"$integrated"
+[[ $(helm template cred-broker "$chart" --set mode=oidc) == "$integrated" ]]
+grep -Fq 'name: CRED_BROKER_MODE, value: "oidc"' <<<"$integrated"
+grep -Fq 'secretName: "cred-broker-tls", optional: false' <<<"$integrated"
+grep -Fq 'name: "cred-broker-gateway-ca", optional: false' <<<"$integrated"
 grep -Fq 'name: MASTER_KEY_FILE, value: /keys/master' <<<"$integrated"
 grep -Fq 'secretName: "cred-broker-master"' <<<"$integrated"
 grep -Fq 'key: master, path: master' <<<"$integrated"
@@ -71,6 +80,14 @@ grep -Fq 'name: BAO_TOKEN_FILE, value: /bao/token' <<<"$sqlite_bao"
 grep -Fq 'storageClassName: "fast"' <<<"$sqlite_bao"
 grep -Fq 'storage: "3Gi"' <<<"$sqlite_bao"
 [[ "$sqlite_bao" != *master* && "$sqlite_bao" != *fsGroup* ]]
+
+local_bao=$(helm template demo "$chart" -f examples/openbao/values.yaml)
+grep -Fq 'name: CRED_BROKER_MODE, value: "local"' <<<"$local_bao"
+grep -Fq 'name: METADATA_BACKEND, value: "sqlite"' <<<"$local_bao"
+grep -Fq 'name: BAO_TOKEN_FILE, value: /bao/token' <<<"$local_bao"
+grep -Fq 'secretRef: {name: "cred-broker-env"}' <<<"$local_bao"
+grep -Fq 'kind: PersistentVolumeClaim' <<<"$local_bao"
+[[ "$local_bao" != *master* && "$local_bao" != *initContainers* && "$local_bao" != *storageClassName* ]]
 
 pg_file_args=(--set mode=integrated,metadata.backend=postgres,existingSecrets.master=my-master \
   --set persistence.enabled=true,persistence.existingClaim=my-claim,persistence.fsGroup=1234 \
@@ -142,6 +159,7 @@ reject_values "${external[@]}" --set bootstrap.enabled=true,bootstrap.existingSe
 reject_values "${pg_file_args[@]}" --set bootstrap.existingSecret=my-master
 reject_values --set existingSecrets.master=cred-broker-env
 reject_values --set mode=unknown
+reject_values --set secrets.backend=openbao
 reject_values --set metadata.backend=postgres,secrets.backend=openbao
 reject_values --set mode=integrated,metadata.backend=postgres
 reject_values --set mode=integrated,secrets.backend=openbao

@@ -1,0 +1,9 @@
+# Keep local login and SQLite. Only secret values move to OpenBao KV v2.
+# Start with a fresh database. Changing this setting does not migrate data.
+secrets:
+  backend: openbao
+persistence:
+  enabled: true
+existingSecrets:
+  env: cred-broker-env # BAO_KV_URL
+  bao: cred-broker-bao # token

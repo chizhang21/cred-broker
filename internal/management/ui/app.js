@@ -163,13 +163,13 @@ const count = c => [...me.bindings, ...me.discoveryBindings].filter(b => b.crede
 function credentialEditor(credential, targetId) {
   const target = picker(me.targets.map(t => [t.targetId, `${targetLabel(t)} / ${t.gatewayId}`]), targetId);
   const name = input("例如 工作账号", {required: true, maxLength: 128});
-  const secret = input(localLogin ? "例如 demo-token" : "粘贴 API 密钥，无需 Bearer 前缀", {type: "password", autocomplete: "new-password",
+  const secret = input("粘贴 API 密钥，无需 Bearer 前缀", {type: "password", autocomplete: "new-password",
     required: true, spellcheck: false});
   const fields = credential
     ? [el("p", {}, `${credentialLabel(credential)} 的 ${count(credential)} 项绑定将使用新密钥。`)]
     : [field("目标服务", target), field("凭据名称", name)];
-  fields.push(field(credential ? "新密钥" : localLogin ? "测试密钥" : "个人 API 密钥", secret),
-    small(localLogin ? "请使用测试值，切勿填写登录口令或真实密钥。" : "密钥保存后无法查看原文。请勿填入网关 Key。"));
+  fields.push(field(credential ? "新密钥" : "个人 API 密钥", secret),
+    small("密钥保存后无法查看原文。请勿填入网关 Key 或登录口令。"));
   openDialog(credential ? "轮换凭据" : "添加凭据", fields, credential ? "确认轮换" : "保存凭据", async () => {
     if (!credential && !name.value.trim()) throw Error("请填写凭据名称。");
     const value = secret.value.trim();
@@ -177,7 +177,7 @@ function credentialEditor(credential, targetId) {
     if (!value || new TextEncoder().encode(value).length > 4096) throw Error("密钥不能为空，且不能超过 4096 字节。");
     if (credential) {
       await request(`/v1/credentials/${credential.credentialId}/rotate`, "POST", {value, version: credential.version});
-      return localLogin ? "测试密钥已轮换。" : "密钥已轮换，后续调用将使用新版本。";
+      return "密钥已轮换，后续调用将使用新版本。";
     }
     const created = await request("/v1/credentials", "POST", {name: name.value.trim(), targetId: target.value, value});
     if (created) scope.credential = created.credentialId;
@@ -214,7 +214,9 @@ function credentialsPage() {
   add.disabled = !me.targets.length;
   workspace.append(title("我的凭据", "管理个人 API 密钥，查看工具绑定和密钥版本。", add));
   if (!me.keys.length) {
-    workspace.append(div("panel", empty("等待网关 Key 登记", "请把用户 ID 发给网关管理员，完成登记后点击刷新。", userID())));
+    workspace.append(div("panel", localLogin
+      ? empty("等待网关 Key 登记", "请管理员使用 provision 登记网关、目标服务和已验证的 keyId，然后点击刷新。")
+      : empty("等待网关 Key 登记", "请把用户 ID 发给网关管理员，完成登记后点击刷新。", userID())));
   } else if (!me.targets.length) {
     workspace.append(div("panel", empty("暂无可用目标", "请联系管理员登记需要个人凭据的服务。")));
   }
@@ -245,8 +247,7 @@ function credentialsPage() {
     search.oninput();
     workspace.append(div("panel", div("toolbar", search, filter), list));
   } else if (me.targets.length) {
-    workspace.append(div("panel", empty("添加第一份凭据", localLogin ?
-      "使用 demo-token 等测试值保存凭据，然后点击“绑定”选择示例工具。" : "准备好服务商提供的个人 API 密钥，保存后即可绑定工具。")));
+    workspace.append(div("panel", empty("添加第一份凭据", "准备好服务商提供的个人 API 密钥，保存后即可绑定工具。")));
   }
   if (me.keys.length) {
     workspace.append(div("section-head", el("h2", {}, "已登记的网关 Key"), small("这里只展示标识，无需输入网关密钥。")),
@@ -407,7 +408,6 @@ function bindingsPage() {
 
 function render() {
   workspace.replaceChildren();
-  if (localLogin) workspace.append(el("p", {className: "hint"}, "本地单用户模式 · 绑定仅用于示例，不会向真实网关转发请求。请使用测试密钥。"));
   const tools = location.hash === "#bindings";
   $("#nav-credentials").classList.toggle("current", !tools);
   $("#nav-bindings").classList.toggle("current", tools);

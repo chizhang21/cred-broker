@@ -25,6 +25,24 @@ func (s Store) SetupLocal(ctx context.Context) error {
 	return s.identityMode(ctx, localMode)
 }
 
+// RevokeLocal is the operator counterpart to local provisioning. Do not
+// grant registrar rights to a password holder or accept an OIDC database.
+func (s Store) RevokeLocal(ctx context.Context, gateway, key string) error {
+	if s.local == nil {
+		return ErrDenied
+	}
+	return s.change(ctx, Change{Gateway: gateway, Key: key}, "revoke", func(tx queries) error {
+		var mode int
+		if err := tx.row(ctx, "PRAGMA application_id").Scan(&mode); err != nil {
+			return err
+		}
+		if mode != localMode {
+			return ErrDenied
+		}
+		return tx.one(ctx, "UPDATE gateway_keys SET active=false WHERE gateway_id=$1 AND key_id=$2", gateway, key)
+	})
+}
+
 // CheckIntegrated keeps OIDC deployments separate even before the first login.
 func (s Store) CheckIntegrated(ctx context.Context) error {
 	if s.local == nil {
@@ -71,6 +89,13 @@ func (s Store) identityMode(ctx context.Context, mode int) error {
 			if !owner {
 				return errors.New("invalid local owner database")
 			}
+			// A v0.1.0 example binding was never authorized for gateway use.
+			// Keep the user's data, but retire the example key on upgrade.
+			if _, err := tx.exec(ctx, `UPDATE gateway_keys SET active=false
+ WHERE gateway_id='local' AND key_id='local' AND active
+ AND EXISTS(SELECT 1 FROM gateways WHERE id='local' AND client_uri=$1)`, LocalIssuer); err != nil {
+				return err
+			}
 			_, err := tx.exec(ctx, "DELETE FROM sessions")
 			return err
 		}
@@ -93,11 +118,7 @@ func seedLocal(ctx context.Context, tx queries) error {
 	}
 	_, err := tx.exec(ctx, `
 INSERT INTO users(id,issuer,subject) VALUES ($1,$2,$3);
-INSERT INTO gateways(id,client_uri) VALUES ('local',$2);
-INSERT INTO gateway_keys(gateway_id,key_id,owner_id) VALUES ('local','local',$1);
-INSERT INTO targets(id,gateway_id,backend,service,mode,discovery_enabled)
- VALUES ('search','local','local','search','Personal',false);
-INSERT INTO events(action,actor_id,gateway_id,key_id,target_id,decision)
- VALUES ('setup_local',$1,'local','local','search','committed');`, ID(), LocalIssuer, LocalSubject)
+INSERT INTO events(action,actor_id,decision)
+ VALUES ('setup_local',$1,'committed');`, ID(), LocalIssuer, LocalSubject)
 	return err
 }

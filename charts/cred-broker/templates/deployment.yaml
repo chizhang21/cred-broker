@@ -1,12 +1,14 @@
 {{- $file := eq .Values.secrets.backend "file" -}}
 {{- $sqlite := eq .Values.metadata.backend "sqlite" -}}
 {{- $local := or $file $sqlite -}}
-{{- $single := eq .Values.mode "standalone" -}}
-{{- $autoKey := and $single (not .Values.existingSecrets.master) -}}
+{{- $mode := include "cred-broker.mode" .Values.mode -}}
+{{- $single := eq $mode "local" -}}
+{{- $external := or (not $single) (not $file) -}}
+{{- $autoKey := and $single $file (not .Values.existingSecrets.master) -}}
 {{- $initKey := and $autoKey .Values.persistence.enabled -}}
 {{- $master := default "cred-broker-master" .Values.existingSecrets.master -}}
-{{- if and $single (not (and $sqlite $file)) }}
-  {{- fail "external backends require mode=integrated" }}
+{{- if and $single (not $sqlite) }}
+  {{- fail "local login requires SQLite. Use mode=oidc for PostgreSQL" }}
 {{- end }}
 {{- if and (ne $sqlite $file) (not .Values.persistence.enabled) }}
   {{- fail "mixed storage requires persistence.enabled=true to keep local and external data paired" }}
@@ -69,23 +71,21 @@ spec:
           {{- include "cred-broker.container" . | nindent 10 }}
           ports:
             - {name: management, containerPort: 8443}
-            {{- if not $single }}
             - {name: runtime, containerPort: 9443}
+          {{- if $external }}
           envFrom:
             - secretRef: {name: {{ .Values.existingSecrets.env | quote }}}
-            {{- end }}
+          {{- end }}
           env:
-            - {name: CRED_BROKER_MODE, value: {{ .Values.mode | quote }}}
+            - {name: CRED_BROKER_MODE, value: {{ $mode | quote }}}
             - {name: METADATA_BACKEND, value: {{ .Values.metadata.backend | quote }}}
             - {name: SECRETS_BACKEND, value: {{ .Values.secrets.backend | quote }}}
             {{- if $local }}
             - {name: DATA_DIR, value: /data}
             {{- end }}
-            {{- if not $single }}
             - {name: TLS_CERT, value: /tls/tls.crt}
             - {name: TLS_KEY, value: /tls/tls.key}
             - {name: GATEWAY_CA, value: /trust/ca.crt}
-            {{- end }}
             {{- if and $autoKey (not $initKey) }}
             - {name: MASTER_KEY_FILE, value: /run/cred-broker/master}
             {{- else if $file }}
@@ -97,9 +97,10 @@ spec:
           volumeMounts:
             {{- if $single }}
             - {name: login, mountPath: /run/cred-broker}
-            {{- else }}
+            {{- end }}
             - {name: server, mountPath: /tls, readOnly: true}
             - {name: clients, mountPath: /trust, readOnly: true}
+            {{- if $external }}
             - {name: outbound, mountPath: /outbound, readOnly: true}
             {{- end }}
             {{- if $local }}
@@ -123,11 +124,12 @@ spec:
         {{- if $single }}
         - name: login
           emptyDir: {medium: Memory, sizeLimit: 1Mi}
-        {{- else }}
+        {{- end }}
         - name: server
-          secret: {secretName: {{ .Values.existingSecrets.tls | quote }}}
+          secret: {secretName: {{ .Values.existingSecrets.tls | quote }}, optional: {{ $single }}}
         - name: clients
-          configMap: {name: {{ .Values.existingConfigMaps.gatewayCA | quote }}}
+          configMap: {name: {{ .Values.existingConfigMaps.gatewayCA | quote }}, optional: {{ $single }}}
+        {{- if $external }}
         - name: outbound
           configMap: {name: {{ .Values.existingConfigMaps.outboundCA | quote }}, optional: true}
         {{- end }}

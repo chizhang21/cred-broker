@@ -23,42 +23,30 @@ flowchart LR
 - **自助管理密钥。** 用户在[管理页面](docs/self-service.md)添加、轮换、停用或删除密钥，无需修改 Agent 配置。
 - **逐次审计授权。** 对需要个人密钥的工具，缺少绑定或审计写入失败时，网关会拒绝调用。
 
-## 快速体验
+## 安装
 
-默认的 `standalone` 模式供单人体验凭据管理，不转发工具调用，也不提供读取密钥明文的接口。要让 Agent 实际调用工具，请直接看[接入 Agentgateway](#接入-agentgateway)。
-
-使用 Helm 3 和 kubectl 在 Linux amd64 的 Kubernetes 集群上安装 [v0.1.0](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0)。内置 SQLite 保存元数据，密钥加密后存入文件，无需额外部署数据库或密钥服务。
+在仓库根目录[构建并加载开发镜像](docs/getting-started.md#source-image)，然后用 Helm 3 安装。默认使用本地口令、SQLite 和加密文件，无需外部数据库、密钥服务或身份提供方。
 
 ```sh
-helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz \
-  -n cred-broker --create-namespace --wait
+helm upgrade --install cred-broker ./charts/cred-broker -n cred-broker --create-namespace --wait
 ```
 
-默认情况下，Pod 重建后数据会清空。需要保留数据时，首次安装加上 `--set persistence.enabled=true`。
-
-第一条命令显示登录口令。运行第二条命令后，保持端口转发开启。
-
-```sh
-kubectl -n cred-broker exec deploy/cred-broker -c broker -- /cred-broker local-password
-kubectl -n cred-broker port-forward svc/cred-broker-management 8443:8443
-```
-
-打开 [https://127.0.0.1:8443](https://127.0.0.1:8443)，使用刚才的口令登录。页面使用自签证书。为 `search` 添加测试密钥，选择 `local`，将 `query` 绑定到这把密钥。轮换后应看到凭据版本变为 2，原绑定仍然保留。
+全部配置请参考 [完整 values 示例](examples/full/values.yaml)。默认情况下，Pod 替换后本地数据会清空。需要保留凭据时，请在首次安装时[开启持久化](charts/cred-broker/README.md#开启持久化)。
 
 ## 接入 Agentgateway
 
-以 Kubernetes 上的 [Agentgateway v1.7.0 和一个 MCP 搜索服务](examples/agentgateway/README.md)为例。先[单独安装 `mode=integrated` 的 cred-broker](docs/getting-started.md#1-prepare-the-platform--准备平台资源)，用户通过 OIDC 登录，网关通过 mTLS 请求凭据检查。
+下面用 [Agentgateway v1.7.0 和一个 MCP 搜索服务](examples/agentgateway/README.md)接入刚安装的 cred-broker。网关验证 Agent 的身份并转发调用，cred-broker 为每次调用选择个人密钥。
 
-1. **签发 Gateway Key。** 网关管理员给小林签发一把 Gateway Key，在 `gateway-keys` Secret 中显式设置 `metadata.keyId`。`k_123` 是这把 Key 在网关内的唯一标识，无需保密，也不能用来认证。
+1. **签发 Gateway Key。** 网关管理员给小林签发一把 Gateway Key，在网关的 Secret 中设置唯一的 `metadata.keyId`。`k_123` 是这把 Key 在网关内的标识，不能用来认证。
 
    ```yaml
    stringData:
      client1: '{"key":"<GATEWAY_KEY>","metadata":{"keyId":"k_123"}}'
    ```
 
-2. **接入网关。** 应用 [Agentgateway 策略](examples/agentgateway/policies.yaml)，在 cred-broker [登记网关和目标服务](examples/agentgateway/README.md#2-bootstrap-a-registrar)。入站策略验证并移除 Gateway Key。每次 `tools/call` 时，MCP Guardrails 将认证得到的 `apiKey.keyId` 传给 cred-broker。
-3. **登记归属。** 小林登录后将 cred-broker 用户 ID 告知发钥方。发钥方核实后调用 [`PUT /v1/gateways/demo-gateway/keys/k_123`](examples/agentgateway/README.md#3-register-and-bind-one-key)，请求体只需 `{"ownerId":"<userId>"}`，两把密钥都不用提交。
-4. **绑定工具。** 小林在[管理页面](docs/self-service.md)为 `search` 保存个人 API Key，选择网关 `demo-gateway`、标识 `k_123` 和工具 `query`，绑定到这把个人密钥。共用一把 Gateway Key 的 Agent 也会共用绑定。
+2. **连接网关。** [配置双向 TLS 并应用网关策略](examples/agentgateway/README.md#1-configure-the-gateway)。Agentgateway 验证并移除 Gateway Key，每次 `tools/call` 时将认证得到的 `apiKey.keyId` 传给 cred-broker。
+3. **登记归属。** 管理员为本地用户[登记网关、目标和 Key 标识](examples/agentgateway/README.md#2-register-the-key)。[多人使用 OIDC 登录时](docs/getting-started.md#oidc)，发钥方将每个标识登记给对应的用户 ID。登记不需要提交任何密钥明文。
+4. **绑定工具。** 小林[登录管理页面](docs/getting-started.md#local-login)，为 `search-api` 保存个人 API Key，选择 `demo-gateway`、`k_123` 和工具 `query`，绑定到这把密钥。共用一把 Gateway Key 的 Agent 也会共用绑定。
 
 Agent 只需配置网关 MCP 地址和 Gateway Key。授权通过后，网关用小林的个人 API Key 调用搜索服务。
 

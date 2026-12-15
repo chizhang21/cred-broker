@@ -1,22 +1,34 @@
 # From installation to the first call · 从安装到第一次调用
 
-## Single-user install · 单用户安装
+## Source image
 
-Use Helm 3 and kubectl with a Linux amd64 Kubernetes cluster. The [v0.1.0 chart](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0) pins the public GHCR image by digest. The first command deploys the service, the second prints a random local password, and the third opens a loopback tunnel.
+The gateway-enabled local login described here is in this checkout. The published v0.1.0 chart requires OIDC for gateway checks. Build this checkout and make the image available on every eligible node. For a local Kind cluster, set `CLUSTER` to the name of your cluster and run the following commands from the repository root.
 
-以下命令直接使用 v0.1.0 正式版 Chart。请使用独立命名空间。集群节点需能拉取 GHCR 镜像。若使用内部镜像，在 Helm 命令末尾加 `--set-string image="$IMAGE"`，将 `IMAGE` 设置为实际镜像地址。
+本页对应当前源码。已发布的 v0.1.0 只有 OIDC 登录可接入网关。先在仓库根目录构建镜像，让集群节点能使用该镜像。以下以本机 Kind 集群为例，`CLUSTER` 为集群名。其他集群可按平台流程加载镜像或在 [values 文件](../examples/full/values.yaml)指定节点可拉取的镜像。
 
 ```sh
-helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz -n cred-broker --create-namespace --wait
+docker build --tag localhost/cred-broker:dev .
+kind load docker-image localhost/cred-broker:dev --name "$CLUSTER"
+```
+
+Install with Helm 3 in a dedicated namespace. The default storage is temporary. [Enable persistence](../charts/cred-broker/README.md#开启持久化) before storing credentials that should survive Pod replacement.
+
+```sh
+helm upgrade --install cred-broker ./charts/cred-broker -n cred-broker --create-namespace --wait
+```
+
+## Local login
+
+Print the password and keep the port forward open. Open [https://127.0.0.1:8443](https://127.0.0.1:8443). The management certificate is self-signed. Use `local-cert` instead of `local-password` to export the public certificate. Passwords and sessions reset on process restart.
+
+```sh
 kubectl -n cred-broker exec deploy/cred-broker -c broker -- /cred-broker local-password
 kubectl -n cred-broker port-forward svc/cred-broker-management 8443:8443
 ```
 
-Open [https://127.0.0.1:8443](https://127.0.0.1:8443) with the self-signed certificate. Use a test credential for `search` and bind it to `query`. The local key ID is an example. There is no live upstream or gateway listener. Passwords and sessions reset on process restart. Use `local-cert` in place of `local-password` to export the public certificate.
+The first login shows no registered keys. [Pair Agentgateway and register its verified key ID](../examples/agentgateway/README.md). Refresh, add a personal credential for `search-api` and bind the original operation name `query`. Enter it manually if no catalog is configured. The agent uses only the gateway URL and Gateway Key.
 
-默认 `mode=standalone` 无需预建应用资源。登录后试用保存、绑定、轮换和删除。首条命令默认使用 `emptyDir`，替换 Pod 时删除本地数据。要保留数据，首次安装就加 `--set persistence.enabled=true`。这一项会启用 PVC 和独立的 Kubernetes 主密钥 Secret。省略存储类时使用集群默认 StorageClass。既有数据不会从临时目录自动迁移。
-
-For persistence, add `--set persistence.enabled=true` on first install. The default `emptyDir` loses data when the Pod is replaced. See [storage and reinstallation](../charts/cred-broker/README.md#开启持久化).
+使用上面的随机口令登录本机管理入口。登录口令和自签证书在进程重启时更新。首次登录没有 Key。管理员按 [Agentgateway 示例](../examples/agentgateway/README.md)配置双向 TLS 并登记 Key 标识后，刷新页面，为 `search-api` 保存个人 API Key，将原始工具名 `query` 绑定到这份凭据。没有目录时使用“手动添加”。请勿将本地管理入口对外公开。
 
 ## Local check · 本地验证
 
@@ -24,9 +36,11 @@ Run `make standalone` at the repository root on Linux amd64 with Go 1.27.5, Open
 
 只想先确认调用链路时，运行 `make standalone`。测试会自动完成登录、登记、绑定、轮换和撤销，核对模拟上游收到的实际请求。需要验证浏览器操作时运行 `make ui-standalone`，依赖见[验证命令](testing.md)。两者均为自动退出的测试。
 
-The following steps use a separate `mode=integrated` release for real gateway traffic. Skip them for a local management trial.
+## OIDC
 
-以下步骤面向真实网关接入。请使用独立的命名空间和存储。不要在单用户实例上原地切换身份模式。
+For multiple users, install with OIDC in a separate namespace and database. Gateway checks use the same mTLS protocol. Keep the original login method and data when upgrading an existing installation.
+
+多人使用时，改用以下独立安装流程。两种登录方式共用同一套网关检查。已有本地实例和 OIDC 实例必须使用各自的数据库。
 
 ## 1. Prepare the platform · 准备平台资源
 
@@ -68,8 +82,8 @@ Set `PRIVATE` to the protected directory holding the files. Generate the master 
 Run from the source directory to use the example values files and the resources created above. The example enables a 1Gi PVC and uses the default StorageClass. Set `persistence.storageClass` if your cluster has no default.
 
 ```sh
-helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz -n cred-broker-integrated --wait \
-  --set mode=integrated \
+helm upgrade --install cred-broker ./charts/cred-broker -n cred-broker-integrated --wait \
+  --set mode=oidc \
   -f examples/minimal/values.yaml -f examples/persistent/values.yaml
 kubectl -n cred-broker-integrated get deploy,svc,pvc
 ```
@@ -80,7 +94,7 @@ Expect one ready replica, two ClusterIP Services and a bound PVC. Check `/readyz
 
 ## 3. Register and bind · 登记与绑定
 
-Follow the [gateway example](../examples/agentgateway/README.md) for identifier mapping, the registration request and a test policy. Users and the registrar must sign in before they have a local user ID.
+Follow the [OIDC registration steps](../examples/agentgateway/README.md#oidc-registration) in the gateway example, using the namespace and certificates prepared above. Users and the registrar must sign in before they have a local user ID.
 
 1. **平台管理员**核实发钥管理员的 OIDC 身份和登录后显示的用户 ID。按[登记示例](administration.md)配置 `demo-gateway`、`tools`、`search-server` 和 `search`。网关证书 URI SAN 必须与登记值一致。
 2. **发钥方**给用户签发带有可信 `keyId` 的 Gateway Key。核实用户 ID 后，使用自己的管理会话调用[登记接口](api.md#操作)。成功返回 204。此接口只接收逻辑标识与用户 ID。

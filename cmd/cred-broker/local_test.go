@@ -94,3 +94,52 @@ func TestNoImplicitLocalFallback(t *testing.T) {
 		t.Fatal("password command available in integrated mode")
 	}
 }
+
+func TestLocalProvision(t *testing.T) {
+	storageEnvironment(t)
+	t.Setenv("MASTER_KEY_FILE", filepath.Join(t.TempDir(), "master"))
+	t.Setenv("CRED_BROKER_MODE", "local")
+	ctx := t.Context()
+	cfg, err := storageSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := cfg.metadataStore(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	raw, err := os.ReadFile("../../examples/agentgateway/provision-local.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := string(raw)
+	if provision(ctx, strings.NewReader(spec)) == nil {
+		t.Fatal("provision initialized an unclaimed SQLite database")
+	}
+	if err := db.SetupLocal(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"local", "standalone"} {
+		t.Setenv("CRED_BROKER_MODE", mode)
+		for _, bad := range []string{
+			strings.Replace(spec, "keyId", "registrarUserId", 1),
+			strings.Replace(spec, "k_123", " ", 1),
+			strings.Replace(spec, `"keyId"`, `"registrarUserId":"user","keyId"`, 1),
+			strings.Replace(spec, `"keyId"`, `"gatewayKey":"secret","keyId"`, 1),
+		} {
+			if provision(ctx, strings.NewReader(bad)) == nil {
+				t.Fatal("invalid local registration accepted")
+			}
+		}
+		if err := provision(ctx, strings.NewReader(spec)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, mode := range []string{"", "oidc", "integrated"} {
+		t.Setenv("CRED_BROKER_MODE", mode)
+		if provision(ctx, strings.NewReader(spec)) == nil {
+			t.Fatal("OIDC accepted local registration")
+		}
+	}
+}

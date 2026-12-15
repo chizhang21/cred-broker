@@ -20,7 +20,6 @@ import (
 	"cred-broker/internal/management"
 	"cred-broker/internal/transport"
 
-	api "github.com/agentgateway/agentgateway/api"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -79,10 +78,17 @@ func managementHandler(api http.Handler, db broker.Store, store secretBackend) h
 	return mux
 }
 
-func run(ctx context.Context) error {
+// Accept the previous Helm names on upgrade. Direct deployments without
+// CRED_BROKER_MODE continue to require OIDC.
+func localMode() bool {
 	mode := os.Getenv("CRED_BROKER_MODE")
-	if mode != "" && mode != "integrated" && mode != "standalone" {
-		return errors.New("CRED_BROKER_MODE must be standalone or integrated")
+	return mode == "local" || mode == "standalone"
+}
+
+func run(ctx context.Context) error {
+	local := localMode()
+	if mode := os.Getenv("CRED_BROKER_MODE"); !local && mode != "" && mode != "oidc" && mode != "integrated" {
+		return errors.New("CRED_BROKER_MODE must be local or oidc")
 	}
 	if len(os.Args) > 1 {
 		if len(os.Args) == 2 {
@@ -91,13 +97,20 @@ func run(ctx context.Context) error {
 				return printLocal(os.Args[1])
 			case "init-master":
 				return initMaster(ctx)
+			case "provision":
+				return provision(ctx, os.Stdin)
 			}
 		}
-		if mode == "standalone" {
-			return errors.New("usage: cred-broker [local-password|local-cert]")
-		}
-		if len(os.Args) == 2 && os.Args[1] == "provision" {
-			return provision(ctx, os.Stdin)
+		if local {
+			if len(os.Args) == 4 && os.Args[1] == "revoke" {
+				db, err := operatorDB(ctx)
+				if err != nil {
+					return err
+				}
+				defer db.Close()
+				return db.RevokeLocal(ctx, os.Args[2], os.Args[3])
+			}
+			return errors.New("usage: cred-broker [provision|revoke <gatewayId> <keyId>|local-password|local-cert]")
 		}
 		if len(os.Args) != 2 || (os.Args[1] != "init-db" && os.Args[1] != "migrate-discovery" && os.Args[1] != "bootstrap-db") {
 			return errors.New("usage: cred-broker [provision|init-db|migrate-discovery|bootstrap-db]")
@@ -134,7 +147,6 @@ END $$;
 	if err != nil {
 		return err
 	}
-	local := mode == "standalone"
 	if local {
 		if err := prepareLocal(cfg, localDir); err != nil {
 			return err
@@ -160,7 +172,8 @@ END $$;
 	defer closeStore()
 	db.Secrets = store
 	var handler http.Handler
-	var managementTLS, gatewayTLS *tls.Config
+	cert, key, ca := os.Getenv("TLS_CERT"), os.Getenv("TLS_KEY"), os.Getenv("GATEWAY_CA")
+	var managementTLS *tls.Config
 	if local {
 		var password string
 		password, managementTLS, err = localLogin(localDir)
@@ -168,25 +181,29 @@ END $$;
 			handler, err = management.NewLocal(db, os.Getenv("TOOL_CATALOG_FILE"), password)
 		}
 	} else {
-		handler, managementTLS, gatewayTLS, err = integrated(ctx, db)
+		handler, err = oidcManagement(ctx, db)
+		if err == nil {
+			managementTLS, err = transport.ServerTLS(cert, key, "")
+		}
 	}
 	if err != nil {
 		return err
 	}
+	gatewayTLS, err := transport.GatewayTLS(cert, key, ca, local)
+	if err != nil {
+		return fmt.Errorf("gateway TLS: %w", err)
+	}
 	srv := &http.Server{Addr: ":8443", TLSConfig: managementTLS, Handler: managementHandler(handler, db, store), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
 	failures := make(chan error, 2)
-	var runtime *grpc.Server
-	if gatewayTLS != nil {
-		listener, err := net.Listen("tcp", ":9443")
-		if err != nil {
-			return err
-		}
-		defer listener.Close()
-		runtime = grpc.NewServer(grpc.Creds(credentials.NewTLS(gatewayTLS)))
-		api.RegisterExtMcpServer(runtime, &agentgateway.Server{Broker: broker.Broker{Registry: db, Secrets: store}})
-		go func() { failures <- runtime.Serve(listener) }()
-		log.Print("ExtMCP mTLS :9443")
+	listener, err := net.Listen("tcp", ":9443")
+	if err != nil {
+		return err
 	}
+	defer listener.Close()
+	runtime := grpc.NewServer(grpc.Creds(credentials.NewTLS(gatewayTLS)))
+	agentgateway.Register(runtime, broker.Broker{Registry: db, Secrets: store})
+	go func() { failures <- runtime.Serve(listener) }()
+	log.Print("gateway mTLS :9443")
 	go func() { failures <- srv.ListenAndServeTLS("", "") }()
 	work, stop := context.WithCancel(ctx)
 	defer stop()
@@ -199,17 +216,13 @@ END $$;
 	stop()
 	shutdown, done := context.WithTimeout(context.Background(), 10*time.Second)
 	defer done()
-	if runtime != nil {
-		go func() { <-shutdown.Done(); runtime.Stop() }()
-	}
+	go func() { <-shutdown.Done(); runtime.Stop() }()
 	_ = srv.Shutdown(shutdown)
-	if runtime != nil {
-		runtime.GracefulStop()
-	}
+	runtime.GracefulStop()
 	return err
 }
 
-func integrated(ctx context.Context, db broker.Store) (http.Handler, *tls.Config, *tls.Config, error) {
+func oidcManagement(ctx context.Context, db broker.Store) (http.Handler, error) {
 	discovery, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	handler, err := management.New(discovery, db, management.Config{
@@ -218,16 +231,7 @@ func integrated(ctx context.Context, db broker.Store) (http.Handler, *tls.Config
 		ClientSecret: os.Getenv("OIDC_CLIENT_SECRET"), RedirectURL: os.Getenv("OIDC_REDIRECT_URL"),
 	})
 	if err != nil {
-		return nil, nil, nil, errors.New("OIDC configuration or discovery failed")
+		return nil, errors.New("OIDC configuration or discovery failed")
 	}
-	cert, key, ca := os.Getenv("TLS_CERT"), os.Getenv("TLS_KEY"), os.Getenv("GATEWAY_CA")
-	if ca == "" {
-		return nil, nil, nil, errors.New("GATEWAY_CA required")
-	}
-	tlsConfig, err := transport.ServerTLS(cert, key, ca)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("runtime TLS: %w", err)
-	}
-	managementTLS, err := transport.ServerTLS(cert, key, "")
-	return handler, managementTLS, tlsConfig, err
+	return handler, nil
 }

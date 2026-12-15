@@ -1,0 +1,10 @@
+{
+  "gatewayId": "demo-gateway",
+  "clientURI": "spiffe://example.org/ns/gateways/sa/gateway",
+  "keyId": "k_123",
+  "targetId": "search-api",
+  "backend": "tools",
+  "service": "search-server",
+  "mode": "Personal",
+  "discoveryEnabled": false
+}

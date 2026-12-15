@@ -1,8 +1,8 @@
-# The release build sets the lowercase GHCR owner and release tag.
-image: ghcr.io/chizhang21/cred-broker:0.1.0
+# Source builds use a locally loaded image. Packaged releases pin a GHCR digest.
+image: localhost/cred-broker:dev
 imagePullPolicy: IfNotPresent
 replicaCount: 1
-mode: standalone # standalone: local owner and HTTPS. integrated: OIDC and gateway mTLS.
+mode: local # local password or oidc. Both accept gateway requests over mTLS.
 
 # Select independently. Existing releases must retain their original backends.
 metadata:
@@ -18,14 +18,14 @@ persistence:
   existingClaim: "" # With enabled: true, mount this PVC instead of creating one.
   fsGroup: "" # Auto: 65532 on Kubernetes, assigned by SCC on OpenShift.
 
-# Integrated mode uses these resources in the release namespace.
+# References only. Never put password, API key or token values here.
 existingSecrets:
-  env: cred-broker-env
-  tls: cred-broker-tls
-  master: "" # Optional in standalone. Integrated file storage defaults to cred-broker-master.
+  env: cred-broker-env # OIDC, PostgreSQL or OpenBao settings when selected.
+  tls: cred-broker-tls # tls.crt and tls.key. Can be created after local login starts.
+  master: "" # Auto-generated for local file storage. OIDC defaults to cred-broker-master.
   bao: cred-broker-bao
 existingConfigMaps:
-  gatewayCA: cred-broker-gateway-ca
+  gatewayCA: cred-broker-gateway-ca # ca.crt to verify the gateway client.
   outboundCA: cred-broker-outbound-ca # Optional, mounted at /outbound.
 
 # Non-secret tool names grouped by targetId.

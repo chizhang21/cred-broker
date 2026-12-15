@@ -1,4 +1,4 @@
-{{- if and (eq .Values.mode "standalone") .Values.persistence.enabled (not .Values.existingSecrets.master) }}
+{{- if and (eq (include "cred-broker.mode" .Values.mode) "local") (eq .Values.secrets.backend "file") .Values.persistence.enabled (not .Values.existingSecrets.master) }}
 {{- $name := printf "%s-local-master" (include "cred-broker.name" .) }}
 # Only the init container sets data and immutable. Keep both out of Helm history.
 apiVersion: v1

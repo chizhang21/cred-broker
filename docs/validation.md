@@ -1,5 +1,17 @@
 # 验证范围与限制
 
+## 当前源码的本地回归
+
+`make test`、`make helm` 和 `make integration` 已通过。隔离容器中的 Agentgateway v1.7.0 对接 Broker 和模拟 MCP 上游。本地口令分别验证了 SQLite 搭配加密文件和 OpenBao。未配证书时拒绝新握手，挂载后无需重启，网关缺少客户端证书仍被拒绝。实际调用覆盖登记前拒绝、绑定、同会话切换 Key、轮换、解绑和撤销。模拟 OIDC 覆盖全部四种存储组合。
+
+在临时 Kind 集群（Kubernetes v1.37.0）用源码 Chart 和本地镜像默认安装，确认两个 ClusterIP Service、一个 Deployment、工具目录 ConfigMap 和无 PVC。使用 [Agentgateway 示例](../examples/agentgateway/README.md)在 Pod 启动后创建服务证书和客户端 CA。挂载前拒绝握手，挂载后 gRPC 客户端可完成 mTLS，未登记时授权仍被拒绝。Chrome 验证本地登录、管理员登记后刷新、添加个人凭据、手动添加工具、绑定、轮换和退出。直接调用 ExtMCP 确认使用新版本，撤销 Key 后拒绝。验收前后的 Pod UID 和容器 ID 一致。
+
+另在独立命名空间用 v0.1.0 发布包和匹配摘要的镜像启用持久化，使用集群默认存储类。写入合成凭据并绑定到旧示例 Key 后升级到源码 Chart。核对原 PVC、主密钥 Secret、用户、凭据和历史绑定仍在，示例 Key 已停用。新目标 `search-api` 登记和绑定成功。更新工具目录再次替换 Pod，仍只提供新登记的目标。重新建立 mTLS 连接后，直接调用 ExtMCP 验证能从原卷解密并返回新目标绑定的合成密钥。
+
+上述 Kind 验收直接调用 Broker 的 gRPC 接口。真实 Agentgateway 的转发和上游收包由隔离容器测试覆盖，本轮没有在集群安装 Agentgateway 控制器或验证示例策略的下发。
+
+## v0.1.0 验证环境
+
 以下结果来自 v0.1.0 的开发与回归测试。测试基于 Linux amd64、Agentgateway v1.7.0、PostgreSQL 17.6、OpenBao 2.5.0 和 Dex v2.43.1。除单列的 Firecrawl 实验外，均使用测试凭据与模拟 MCP 上游。复现步骤见[验证命令](testing.md)。
 
 ## v0.1.0 发布验收

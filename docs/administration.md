@@ -1,10 +1,24 @@
 # 平台登记与服务配置
 
-以下步骤只用于 `mode=integrated`。单用户模式没有登记权限，已预置本地示例。通过 [Helm](../charts/cred-broker/README.md) 完成安装后，先为发钥管理员配置访问权，再由发钥方为使用者登记 Gateway Key。首次接入可参考[从安装到第一次调用](getting-started.md)。
+平台负责核对网关身份、目标和 Key 归属。两个登录方式都使用 HTTPS 8443 管理和 mTLS 9443 网关检查。首次接入参见[从安装到第一次调用](getting-started.md)。限制 Pod exec 权限，仅授权平台管理员。
 
-## 默认使用 SQLite 和文件密钥库
+## 本地登录
 
-直接运行二进制时，准备独占的可写 `DATA_DIR` 和另行挂载的 `MASTER_KEY_FILE`，配置下表的 OIDC 与 TLS 项，运行 `./cred-broker`。首次启动自动初始化 SQLite，无需执行建库命令。管理 API 监听 HTTPS 8443，ExtMCP 监听 mTLS 9443。Helm 安装已配置路径。
+[默认安装](../charts/cred-broker/README.md#默认安装)使用 SQLite，无需外部身份服务。先按[接入步骤](../examples/agentgateway/README.md#1-configure-the-gateway)建立双向 TLS。核对网关证书的唯一 URI SAN 和网关已验证的逻辑 Key 标识后，管理员为本地用户登记。命令从标准输入读取 [JSON 文件](../examples/agentgateway/provision-local.json)，不包含 Gateway Key 或个人 API Key 明文。
+
+```sh
+kubectl -n cred-broker exec -i deployment/cred-broker -c broker -- /cred-broker provision < examples/agentgateway/provision-local.json
+```
+
+命令在同一事务中登记网关、目标和 Key 归属。成功时退出码为 0。重复登记不会覆盖路由或恢复已撤销的标识。仅持有登录口令的用户不能自行认领 Key。撤销时先在网关撤销实际密钥，再停用 Broker 关联。
+
+```sh
+kubectl -n cred-broker exec deployment/cred-broker -c broker -- /cred-broker revoke demo-gateway k_123
+```
+
+## OIDC 登录与 SQLite
+
+直接运行二进制且未设置 `CRED_BROKER_MODE` 时沿用 OIDC。准备独占的可写 `DATA_DIR` 和另行挂载的 `MASTER_KEY_FILE`，配置下表的 OIDC 与 TLS 项，运行 `./cred-broker`。首次启动自动初始化 SQLite，无需执行建库命令。管理 API 监听 HTTPS 8443，ExtMCP 监听 mTLS 9443。Helm 安装已配置路径。
 
 平台核实发钥管理员的登录身份和用户 ID 后，用下面的命令登记。将示例中的标识、网关客户端证书的唯一 URI SAN 和目标替换为实际值。可用同一配置重复执行，每个目标执行一次。直接运行二进制时可将第一行换成 `./cred-broker provision <<'JSON'`，沿用服务的存储环境变量。
 
@@ -50,6 +64,7 @@ VALUES ('demo-gateway', 'https://id.example.org', 'registrar-sub');
 
 | 环境变量 | 用途 |
 | --- | --- |
+| `CRED_BROKER_MODE` | Helm 默认 `local`，直接启动未设置时要求 `oidc`。原 `standalone` 和 `integrated` 分别为两者的兼容名 |
 | `METADATA_BACKEND`、`SECRETS_BACKEND` | 元数据可选 `sqlite` 或 `postgres`。个人凭据可选 `file` 或 `openbao` |
 | `DATA_DIR` | 默认 `/data`。SQLite 使用 `metadata/broker.db`，文件库使用 `secrets/` |
 | `MASTER_KEY_FILE` | 仅文件库需要，位于数据卷之外，含 32 个随机原始字节 |
@@ -59,7 +74,7 @@ VALUES ('demo-gateway', 'https://id.example.org', 'registrar-sub');
 | `BAO_TOKEN_FILE` 或 `BAO_TOKEN` | 只配置一种。推荐挂载令牌文件，逐次读取。直接传环境变量时需重启换值。参见[权限示例](../deploy/openbao.hcl) |
 | `OIDC_ISSUER`、`OIDC_CLIENT_ID`、`OIDC_CLIENT_SECRET` | 外部 OIDC 机密客户端 |
 | `OIDC_REDIRECT_URL` | 已登记的 HTTPS 回调地址，路径为 `/callback` |
-| `TLS_CERT`、`TLS_KEY`、`GATEWAY_CA` | PEM 服务证书、私钥、网关客户端 CA 文件路径 |
+| `TLS_CERT`、`TLS_KEY`、`GATEWAY_CA` | PEM 服务证书、私钥、网关客户端 CA 文件路径。本地口令模式在网关握手时读取，OIDC 在启动时读取 |
 
 [原始集群清单](../deploy/broker.yaml)使用 PostgreSQL 和 OpenBao，提供一个 Deployment 和两个 ClusterIP Service。替换镜像并按[部署与恢复](operations.md)准备 Secret 和 CA。清单固定使用 `cred-broker-bao` Secret 的 `token` 键，`cred-broker-env` 中不能再设置 `BAO_TOKEN`。HTTPS `/livez` 检查进程响应，`/readyz` 额外检查数据库和 OpenBao 元数据访问。
 

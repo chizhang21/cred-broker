@@ -62,10 +62,29 @@ func checkDeployedRuntime(t *testing.T) {
 	meta, _ := structpb.NewStruct(map[string]any{"backend": "lab", "keyId": "alice"})
 	req := &api.McpRequest{Method: "tools/call", ServiceNames: []string{"private"},
 		McpRequest: []byte(`{"name":"echo"}`), MetadataContext: meta}
+	const address = "cred-broker:9443"
+	requireClientCertificate(t, address)
+	cfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair}}
+	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(credentials.NewTLS(cfg)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	res, err := api.NewExtMcpClient(conn).CheckRequest(ctx, req)
+	h := res.GetHeaderMutation().GetSet()
+	if err != nil || res.GetPass() == nil || len(h) != 1 || h[0].Key != "authorization" || string(h[0].Value) != "Bearer fixture-deployment" {
+		t.Fatalf("runtime check failed: %v", err)
+	}
+	t.Log("mTLS Service rejected missing client certificate and authorized the registered gateway")
+}
+
+func requireClientCertificate(t *testing.T, address string) {
+	t.Helper()
 	// In TLS 1.3 the client may finish its handshake before the server
 	// rejects the missing certificate. Read the TLS alert before writing any
 	// HTTP/2 frames, otherwise gRPC may report only a racing broken pipe.
-	const address = "cred-broker:9443"
 	dialer := tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{"h2"}}}
 	for range 3 {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -81,18 +100,4 @@ func checkDeployedRuntime(t *testing.T) {
 			t.Fatalf("expected explicit missing certificate alert: %v", err)
 		}
 	}
-	cfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair}}
-	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(credentials.NewTLS(cfg)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	res, err := api.NewExtMcpClient(conn).CheckRequest(ctx, req)
-	h := res.GetHeaderMutation().GetSet()
-	if err != nil || res.GetPass() == nil || len(h) != 1 || h[0].Key != "authorization" || string(h[0].Value) != "Bearer fixture-deployment" {
-		t.Fatalf("runtime check failed: %v", err)
-	}
-	t.Log("mTLS Service rejected missing client certificate and authorized the registered gateway")
 }

@@ -36,8 +36,8 @@
       <div class="intro">
         {{if .}}
         <span class="eyebrow"><span class="dot"></span> 本地单用户模式</span>
-        <h1>试用凭据管理</h1>
-        <p>保存测试凭据，绑定示例工具。此模式不会向真实网关转发请求。服务重启后请重新获取登录口令。</p>
+        <h1>管理个人工具凭据</h1>
+        <p>使用本实例的登录口令，为网关上的工具绑定个人 API 密钥。服务重启后请重新获取口令。</p>
         <form id="local-login" method="post" action="/login">
           <label class="field"><span>登录口令</span>
             <input id="local-password" name="password" type="password" autocomplete="current-password" required placeholder="粘贴当前实例的登录口令">

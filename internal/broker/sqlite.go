@@ -128,7 +128,8 @@ func (s Store) PinStorage(ctx context.Context, binding string) error {
 type Provision struct {
 	GatewayID        string `json:"gatewayId"`
 	ClientURI        string `json:"clientURI"`
-	RegistrarUserID  string `json:"registrarUserId"`
+	RegistrarUserID  string `json:"registrarUserId,omitempty"`
+	KeyID            string `json:"keyId,omitempty"`
 	TargetID         string `json:"targetId"`
 	Backend          string `json:"backend"`
 	Service          string `json:"service"`
@@ -138,10 +139,17 @@ type Provision struct {
 
 // Repeating the same registration is safe, changing existing routing is not.
 func (s Store) Provision(ctx context.Context, p Provision) error {
-	if s.local == nil {
+	if s.local == nil || p.ClientURI == LocalIssuer || (p.KeyID == "") == (p.RegistrarUserID == "") {
 		return ErrDenied
 	}
 	return s.transaction(ctx, func(tx queries) error {
+		var mode int
+		if err := tx.row(ctx, "PRAGMA application_id").Scan(&mode); err != nil {
+			return err
+		}
+		if (mode == localMode) != (p.KeyID != "") {
+			return ErrDenied
+		}
 		if err := tx.one(ctx, `INSERT INTO gateways(id,client_uri) VALUES($1,$2)
     ON CONFLICT(id) DO UPDATE SET client_uri=excluded.client_uri WHERE gateways.client_uri=excluded.client_uri`, p.GatewayID, p.ClientURI); err != nil {
 			return err
@@ -152,11 +160,21 @@ func (s Store) Provision(ctx context.Context, p Provision) error {
       AND targets.discovery_enabled=excluded.discovery_enabled`, p.TargetID, p.GatewayID, p.Backend, p.Service, p.Mode, p.DiscoveryEnabled); err != nil {
 			return err
 		}
-		if err := tx.one(ctx, `INSERT INTO registrars(gateway_id,issuer,subject)
+		if mode == localMode {
+			// Only the operator can attach a verified key ID. A local login
+			// must never grant the right to claim other keys on the gateway.
+			var owner string
+			if err := tx.row(ctx, "SELECT id FROM users WHERE issuer=$1 AND subject=$2 AND active", LocalIssuer, LocalSubject).Scan(&owner); err != nil {
+				return err
+			}
+			if err := registerKey(ctx, tx, p.GatewayID, p.KeyID, owner); err != nil {
+				return err
+			}
+		} else if err := tx.one(ctx, `INSERT INTO registrars(gateway_id,issuer,subject)
     SELECT $1,issuer,subject FROM users WHERE id=$2 AND active
     ON CONFLICT(gateway_id,issuer,subject) DO UPDATE SET subject=excluded.subject`, p.GatewayID, p.RegistrarUserID); err != nil {
 			return err
 		}
-		return tx.one(ctx, `INSERT INTO events(action,gateway_id,target_id,decision) VALUES('provision',$1,$2,'committed')`, p.GatewayID, p.TargetID)
+		return tx.one(ctx, `INSERT INTO events(action,gateway_id,target_id,key_id,decision) VALUES('provision',$1,$2,nullif($3,''),'committed')`, p.GatewayID, p.TargetID, p.KeyID)
 	})
 }

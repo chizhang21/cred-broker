@@ -275,27 +275,7 @@ func testManagement(t *testing.T, sqlite, file bool) {
 	ready(t, gateway)
 	caller := &client{url: gateway, key: "test-gw-a"}
 	caller.open(t)
-	check := func(tool, want string) {
-		t.Helper()
-		marker := fmt.Sprint("managed-", caller.id.Load())
-		body, err := caller.send("tools/call", map[string]any{"name": "private_" + tool, "arguments": map[string]string{"marker": marker}})
-		if err != nil || strings.Contains(body, "private-token") {
-			t.Fatal("unexpected gateway response")
-		}
-		lab.mu.Lock()
-		defer lab.mu.Unlock()
-		hits := lab.calls[marker]
-		if want == "" {
-			if len(hits) != 0 || !strings.Contains(body, "credential use denied") {
-				t.Fatal("expected broker denial without forwarding")
-			}
-		} else if len(hits) != 1 || hits[0] != "/private/"+tool+" "+want || !strings.Contains(body, `"ok"`) {
-			t.Fatal("incorrect upstream credential")
-		}
-		if len(lab.errors) != 0 {
-			t.Fatal(lab.errors)
-		}
-	}
+	check := checkUpstream(t, lab, caller)
 	request(login("alice", true), "GET", "/v1/me", "", 401)
 	a, b := login("alice", false), login("bob", false)
 	var me struct{ UserID string }
@@ -612,4 +592,28 @@ func testDiscoveryManagement(t *testing.T, s broker.Store, request managementReq
 		t.Fatalf("unexpected discovery audit: allowed=%d denied=%d", allowed, denied)
 	}
 	t.Log("dedicated gateway: same session, two identities, independent discovery and call bindings, rotation and revocation passed")
+}
+
+func checkUpstream(t *testing.T, lab *lab, caller *client) func(tool, want string) {
+	return func(tool, want string) {
+		t.Helper()
+		marker := fmt.Sprint("managed-", caller.id.Load())
+		body, err := caller.send("tools/call", map[string]any{"name": "private_" + tool, "arguments": map[string]string{"marker": marker}})
+		if err != nil || strings.Contains(body, "private-token") || strings.Contains(body, "fixture-local") {
+			t.Fatal("unexpected gateway response")
+		}
+		lab.mu.Lock()
+		defer lab.mu.Unlock()
+		hits := lab.calls[marker]
+		if want == "" {
+			if len(hits) != 0 || !strings.Contains(body, "credential use denied") {
+				t.Fatal("expected broker denial without forwarding")
+			}
+		} else if len(hits) != 1 || hits[0] != "/private/"+tool+" "+want || !strings.Contains(body, `"ok"`) {
+			t.Fatal("incorrect upstream credential")
+		}
+		if len(lab.errors) != 0 {
+			t.Fatal(lab.errors)
+		}
+	}
 }

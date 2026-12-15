@@ -1,0 +1,37 @@
+# Inherit the chart image so release packages keep their pinned GHCR digest.
+# Uncomment to choose a locally loaded image for development.
+# image: localhost/cred-broker:dev
+imagePullPolicy: IfNotPresent # Always | IfNotPresent | Never
+replicaCount: 1 # Multiple replicas require both PostgreSQL and OpenBao.
+mode: local # local (one password) or oidc (organization login)
+
+metadata:
+  backend: sqlite # sqlite | postgres (requires oidc)
+secrets:
+  backend: file # file (encrypted) | openbao (KV v2)
+
+# SQLite and encrypted files share /data. Enable before the first install
+# to keep data across Pod replacement. A mixed local/external pair needs a PVC.
+persistence:
+  enabled: false
+  size: 1Gi
+  storageClass: "" # Empty or omitted selects the cluster default.
+  existingClaim: "" # With enabled: true, reuse a PVC in the release namespace.
+  fsGroup: "" # Automatic on Kubernetes and OpenShift. Override with a numeric GID.
+
+# Resource names only. Keep secret values outside Helm.
+existingSecrets:
+  env: cred-broker-env # OIDC_*, DATABASE_URL and/or BAO_KV_URL, as applicable.
+  tls: cred-broker-tls # tls.crt and tls.key. Required for gateway checks and OIDC.
+  master: "" # Secret field master (32 bytes). Local generates it, OIDC uses cred-broker-master.
+  bao: cred-broker-bao # token for the optional OpenBao backend.
+existingConfigMaps:
+  gatewayCA: cred-broker-gateway-ca # ca.crt to trust the gateway client.
+  outboundCA: cred-broker-outbound-ca # Optional trust bundle under /outbound.
+
+# Optional picker suggestions by target ID, e.g. {search-api: [query, fetch]}.
+toolCatalog: {}
+
+bootstrap:
+  enabled: false # First install into an empty PostgreSQL database only.
+  existingSecret: "" # Separate owner DATABASE_URL. Never use the runtime Secret.

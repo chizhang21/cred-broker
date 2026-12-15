@@ -2,11 +2,11 @@
 
 ## 登录
 
-Helm 默认单用户模式仅支持 `POST /login`，请求头包含 `Content-Type: application/json` 和 `X-Cred-Broker: 1`，请求体为 `{"password":"<当前本地口令>"}`。成功返回 204 和安全会话 Cookie，错误口令返回 401。会话最长一小时，服务重新启动时失效。没有 OIDC 回调、发钥管理员权限或 ExtMCP 监听器。仅预置示例 Key 标识 `local` 和目标 `search`。管理 API 不返回第三方密钥。
+Helm 默认单用户模式仅支持 `POST /login`，请求头包含 `Content-Type: application/json` 和 `X-Cred-Broker: 1`，请求体为 `{"password":"<当前本地口令>"}`。成功返回 204 和安全会话 Cookie，错误口令返回 401。会话最长一小时，服务重新启动时失效。单用户登录不授予登记权限。平台通过[本地命令](administration.md#本地登录)登记和撤销网关 Key。两种登录方式共用 ExtMCP 监听器。管理 API 不返回第三方密钥。
 
-集成模式下浏览器访问 `GET /login` 后通过外部 OIDC 授权码流程和 PKCE 登录。`GET /callback` 校验 state、签名、签发方、受众、时效和 nonce，按 `(iss, sub)` 确定用户，设置 Secure、HttpOnly、SameSite=Lax 的会话 Cookie，跳转到 `/v1/me`。会话最晚一小时过期，且不晚于 ID Token 到期。数据库仅保存会话标识摘要。
+使用 OIDC 时，浏览器访问 `GET /login` 后通过外部 OIDC 授权码流程和 PKCE 登录。`GET /callback` 校验 state、签名、签发方、受众、时效和 nonce，按 `(iss, sub)` 确定用户，设置 Secure、HttpOnly、SameSite=Lax 的会话 Cookie，跳转到 `/v1/me`。会话最晚一小时过期，且不晚于 ID Token 到期。数据库仅保存会话标识摘要。
 
-[自助页面](self-service.md)使用 `GET /login?ui=1`，登录成功后固定返回 `/`。原有 `GET /login` 的回跳保持不变。静态页面可以在登录前加载，个人数据必须持有效会话获取。
+OIDC [自助页面](self-service.md)使用 `GET /login?ui=1`，登录成功后固定返回 `/`。原有 `GET /login` 的回跳保持不变。静态页面可以在登录前加载，个人数据必须持有效会话获取。
 
 管理请求携带会话 Cookie。所有写请求均须带 `X-Cred-Broker: 1`。网页额外发送 `X-Cred-Broker-User`，值为加载页面时的用户 ID。与当前会话不符时返回 409，避免其他标签页切换账号后误提交。此头不能用于选择身份。请求体为单个 JSON 对象，批量接口上限 32 KiB，其他接口上限 16 KiB。所有者由登录状态确定。返回 400 表示输入不合法，401 表示无有效会话，403 表示无权限或请求来源受限，409 表示归属、版本或状态冲突，503 表示服务依赖出错。
 

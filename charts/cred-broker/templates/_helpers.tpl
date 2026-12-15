@@ -21,6 +21,11 @@ app.kubernetes.io/component: broker
 {{- default (printf "%s-data" (include "cred-broker.name" .)) .Values.persistence.existingClaim -}}
 {{- end -}}
 
+{{/* Older releases called the two login methods standalone and integrated. */}}
+{{- define "cred-broker.mode" -}}
+{{- if eq . "standalone" -}}local{{- else if eq . "integrated" -}}oidc{{- else -}}{{ . }}{{- end -}}
+{{- end -}}
+
 {{/* The original chart had no backend env vars and always used PostgreSQL and OpenBao. */}}
 {{- define "cred-broker.checkUpgrade" -}}
 {{- $old := .previous.spec.template.spec -}}
@@ -36,7 +41,8 @@ app.kubernetes.io/component: broker
     {{- end }}
   {{- end }}
 {{- end }}
-{{- if ne $mode .root.Values.mode }}
+{{- $mode = include "cred-broker.mode" $mode }}
+{{- if ne $mode (include "cred-broker.mode" .root.Values.mode) }}
   {{- fail (printf "identity mode changes require a separate installation. Retain --set mode=%s" $mode) }}
 {{- end }}
 {{- if or (ne $metadata .root.Values.metadata.backend) (ne $secrets .root.Values.secrets.backend) }}
@@ -67,7 +73,7 @@ app.kubernetes.io/component: broker
 {{- end }}
 {{- if and $previousPVC $previousMaster }}
   {{- $default := "cred-broker-master" -}}
-  {{- if eq $mode "standalone" }}
+  {{- if eq $mode "local" }}
     {{- $default = printf "%s-local-master" (include "cred-broker.name" .root) -}}
   {{- end }}
   {{- if ne $previousMaster (default $default .root.Values.existingSecrets.master) }}

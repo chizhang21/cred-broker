@@ -1,6 +1,6 @@
 # cred-broker 架构与调用流程
 
-Helm 默认的单用户模式只提供本地管理，见[单用户安装决策](../decisions/0006-standalone.md)。以下为 `mode=integrated` 下的网关注入流程。
+[本地口令和 OIDC 登录](../decisions/0006-standalone.md)共用同一套网关检查。网关接入和密钥存储可分别配置。首个网关适配器实现 Agentgateway ExtMCP。
 
 Agent 只带 Gateway Key 调用网关。网关验证成功后，将非秘密的逻辑标识 `keyId` 交给 cred-broker 决定是否允许使用某把 Tool Key。网关负责向上游发起请求。
 
@@ -10,7 +10,7 @@ flowchart TD
     U["管理端"] -->|管理 API| B["cred-broker 服务"]
     G <-->|检查与注入| B
     G -->|Tool Key| T["可信上游 MCP"]
-    B -->|用户登录| I["外部 OIDC"]
+    B -->|管理端登录| I["本地口令或 OIDC"]
     B -->|绑定与审计| P[("SQLite 或 PostgreSQL")]
     B -->|SecretStore| V["加密文件或 OpenBao KV v2"]
 ```
@@ -19,11 +19,13 @@ flowchart TD
 
 ## 管理面
 
-用户通过外部 OIDC 登录。管理端复用标准客户端库，按配置接入受信任的 issuer，使用 [Discovery](https://openid.net/specs/openid-connect-discovery-1_0.html) 和[授权码流程配合 PKCE](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1)，校验签名、签发方、受众、有效期、`state` 和 `nonce`。项目不维护用户密码，也不捆绑身份提供方。
+Helm 默认向单个用户提供随机口令。管理端进程重启后口令和会话失效。多人安装使用外部 OIDC，复用标准客户端库，按配置接入受信任的 issuer，使用 [Discovery](https://openid.net/specs/openid-connect-discovery-1_0.html) 和[授权码流程配合 PKCE](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1)，校验签名、签发方、受众、有效期、`state` 和 `nonce`。OIDC 用户的密码由身份提供方管理。
 
 ### 登记网关的 Key
 
-首版已实现[管理 API](../api.md)。网关管理方先确认归属，并在网关侧为该 Key 写入不可由调用者修改的 `keyId`。以下示例把网关 `demo-gateway` 的逻辑 Key `k_123` 登记给已有用户 `<用户 UUID>`。
+本地口令安装由管理员执行 [provision 和 revoke](../administration.md#本地登录) 为唯一用户登记和撤销标识，不会授予登录用户登记权限。
+
+OIDC 安装使用[管理 API](../api.md)。网关管理方先确认归属，并在网关侧为该 Key 写入不可由调用者修改的 `keyId`。以下示例把网关 `demo-gateway` 的逻辑 Key `k_123` 登记给已有用户 `<用户 UUID>`。
 
 ```http
 PUT /v1/gateways/demo-gateway/keys/k_123 HTTP/1.1

@@ -13,19 +13,23 @@ import (
 	"cred-broker/internal/broker"
 )
 
-// provision is a local operator action, never exposed on the management API.
-// Only a verified OIDC user already present in integrated mode can register keys.
-func provision(ctx context.Context, input io.Reader) error {
+func operatorDB(ctx context.Context) (broker.Store, error) {
 	cfg, err := storageSettings()
 	if err != nil {
-		return err
+		return broker.Store{}, err
 	}
 	if cfg.metadata != "sqlite" {
-		return errors.New("provision is for SQLite; use the database owner for PostgreSQL")
+		return broker.Store{}, errors.New("this command requires SQLite, use the database owner for PostgreSQL")
 	}
 	if _, err := os.Stat(filepath.Join(cfg.dir, "metadata", "broker.db")); err != nil {
-		return errors.New("start the SQLite service before provisioning")
+		return broker.Store{}, errors.New("start the SQLite service before provisioning")
 	}
+	return cfg.metadataStore(ctx)
+}
+
+// The operator registers one verified key ID for the local owner, or grants
+// an existing OIDC user permission to manage key ownership for this gateway.
+func provision(ctx context.Context, input io.Reader) error {
 	var spec broker.Provision
 	r := &io.LimitedReader{R: input, N: 8193}
 	d := json.NewDecoder(r)
@@ -33,7 +37,16 @@ func provision(ctx context.Context, input io.Reader) error {
 	if d.Decode(&spec) != nil || d.Decode(new(any)) != io.EOF || r.N == 0 {
 		return errors.New("expected a single provision JSON object")
 	}
-	for _, v := range []string{spec.GatewayID, spec.TargetID, spec.Backend, spec.Service, spec.RegistrarUserID} {
+	identity := spec.RegistrarUserID
+	if localMode() {
+		if spec.RegistrarUserID != "" {
+			return errors.New("local login requires keyId, not registrarUserId")
+		}
+		identity = spec.KeyID
+	} else if spec.KeyID != "" {
+		return errors.New("OIDC requires registrarUserId, not keyId")
+	}
+	for _, v := range []string{spec.GatewayID, spec.TargetID, spec.Backend, spec.Service, identity} {
 		if strings.TrimSpace(v) == "" || !broker.ValidField(v) {
 			return errors.New("invalid or empty provision identifier")
 		}
@@ -45,16 +58,18 @@ func provision(ctx context.Context, input io.Reader) error {
 	if spec.Mode != "Personal" && (spec.Mode != "None" || spec.DiscoveryEnabled) {
 		return errors.New("use mode Personal or None, discovery requires Personal")
 	}
-	db, err := cfg.metadataStore(ctx)
+	db, err := operatorDB(ctx)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	if err := db.CheckIntegrated(ctx); err != nil {
-		return err
+	if !localMode() {
+		if err := db.CheckIntegrated(ctx); err != nil {
+			return err
+		}
 	}
 	if err = db.Provision(ctx, spec); err != nil {
-		return errors.New("provision failed: check active registrar user, gateway identity and target conflicts")
+		return errors.New("provision failed: check active user, gateway identity, key and target conflicts")
 	}
 	return nil
 }

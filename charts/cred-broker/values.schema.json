@@ -11,7 +11,7 @@
     "image": {"type": "string", "minLength": 1},
     "imagePullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]},
     "replicaCount": {"type": "integer", "minimum": 0},
-    "mode": {"enum": ["standalone", "integrated"]},
+    "mode": {"enum": ["local", "oidc", "standalone", "integrated"]},
     "metadata": {
       "type": "object",
       "additionalProperties": false,

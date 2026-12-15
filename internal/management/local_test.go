@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 
@@ -90,15 +89,24 @@ func TestLocalLogin(t *testing.T) {
 	}
 	var me struct {
 		UserID  string
+		Keys    []struct{ GatewayID, KeyID string }
 		Targets []struct {
 			TargetID   string
 			Operations []string
 		}
 	}
 	profile := request("GET", "/v1/me", "", 200)
-	if json.Unmarshal(profile.Body.Bytes(), &me) != nil || me.UserID == "" || len(me.Targets) != 1 ||
-		me.Targets[0].TargetID != "search" || !slices.Equal(me.Targets[0].Operations, []string{"query", "fetch"}) {
-		t.Fatal("missing local owner or example tools")
+	if json.Unmarshal(profile.Body.Bytes(), &me) != nil || me.UserID == "" || len(me.Targets) != 0 || len(me.Keys) != 0 {
+		t.Fatal("expected a local owner without gateway access")
+	}
+	if err := db.Provision(ctx, broker.Provision{GatewayID: "demo", KeyID: "k_123", ClientURI: "spiffe://test/demo",
+		TargetID: "search", Backend: "tools", Service: "search-server", Mode: "Personal"}); err != nil {
+		t.Fatal(err)
+	}
+	profile = request("GET", "/v1/me", "", 200)
+	if json.Unmarshal(profile.Body.Bytes(), &me) != nil || len(me.Keys) != 1 || me.Keys[0].KeyID != "k_123" ||
+		len(me.Targets) != 1 || me.Targets[0].TargetID != "search" || len(me.Targets[0].Operations) != 0 {
+		t.Fatal("expected only the provisioned key and target without sample tools")
 	}
 	// A local cookie must not authenticate the user in an OIDC handler.
 	h = (&server{store: db, issuer: "https://issuer.invalid"}).routes()

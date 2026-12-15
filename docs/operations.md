@@ -1,11 +1,13 @@
 # 部署与恢复
 
-默认使用 [Helm](../charts/cred-broker/README.md) 部署 SQLite 和加密文件。默认单用户模式自动生成口令、自签证书和主密钥。平台在集成模式下提供 OIDC、证书、网关及文件库的主密钥。默认 `emptyDir` 随 Pod 删除，仅适合临时验证。实验脚本中的开发令牌、本地信任认证、内存用户和单份解封材料只在测试中使用。
+默认使用 [Helm](../charts/cred-broker/README.md) 部署 SQLite 和加密文件。默认安装自动生成本地口令、管理端自签证书和文件库主密钥。平台配置网关和双向 TLS，也可以启用 OIDC。默认 `emptyDir` 随 Pod 删除，仅适合临时验证。实验脚本中的开发令牌、本地信任认证、内存用户和单份解封材料只在测试中使用。
 
 ## 安装选择
 
-- `standalone` 是 Helm 默认的单用户管理模式，仅开放 HTTPS 8443。使用 [Helm 说明](../charts/cred-broker/README.md#默认安装)中的端口转发步骤。不要向外公开该管理入口。服务启动会清空旧本地会话，即使后续启动失败也需重新登录。口令和自签证书仅在本次进程有效。
-- `integrated` 用于 OIDC 和真实网关。直接运行旧配置的二进制时，未设置 `CRED_BROKER_MODE` 仍使用集成模式。Helm 升级原有实例需显式传 `mode=integrated`，不得混用单用户和 OIDC 数据库。
+- `local` 是 Helm 默认的本地口令登录。按[安装说明](../charts/cred-broker/README.md#默认安装)使用端口转发，不要公开管理入口。服务启动会清空旧本地会话，口令和自签管理证书仅在本次进程有效。
+- `oidc` 提供多人登录。直接运行二进制且未设置 `CRED_BROKER_MODE` 时，仍要求 OIDC。原 `standalone` 和 `integrated` 分别对应 `local` 和 `oidc`，两种身份模式不能共用 SQLite 数据库。
+- 两者都监听 HTTPS 8443 和网关 mTLS 9443。本地口令模式允许先安装再挂载网关证书与信任根。缺少或无法解析这些文件时，新握手会失败。证书变更只影响挂载更新后的新连接，既有 gRPC 连接仍使用原先的身份。OIDC 模式在启动时加载证书。紧急撤销时先撤销网关访问权和 Broker 关联，再排空连接并按需重启。就绪检查只覆盖元数据库和密钥后端。
+- [OpenBao](../examples/openbao/README.md) 可与 SQLite 配合使用。持久化 SQLite，单独挂载 OpenBao 的令牌。网关策略和凭据绑定流程保持不变。
 
 [Helm 安装](../charts/cred-broker/README.md)和[原始清单](../deploy/broker.yaml)使用同一 Broker 镜像。选择一种方式管理同一实例。原始清单使用 PostgreSQL 和 OpenBao。选择 PostgreSQL 时，首次 Helm 安装可用独立所有者 Secret 执行 `bootstrap-db`，在一个事务内创建空库表和视图并应用运行角色权限，替代手动 `init-db` 和授权脚本。该命令不会创建数据库登录角色，也不会导入网关和目标。已有数据库关闭此选项。
 
@@ -14,7 +16,7 @@
 ## 默认存储的上线与恢复
 
 - 需要保留数据时，首次安装就设置 `persistence.enabled=true`。省略 `persistence.storageClass` 时使用集群默认 StorageClass。已有 PVC 的部署升级时显式保留此开关和原卷。更改工具目录或镜像也可能触发 Pod 替换，临时数据不会自动迁移到 PVC。
-- 单用户持久化安装自动创建独立的不可变主密钥 Secret。主容器没有挂载 Kubernetes API 令牌。若集群禁止初始化容器访问 API，可显式指定 `existingSecrets.master` 引用自备的 32 字节主密钥。重装或恢复需同时指定原有 `persistence.existingClaim` 与 `existingSecrets.master`。不要用空 Secret 替代原件。
+- 本地口令配合文件库持久化时自动创建独立的不可变主密钥 Secret。主容器没有挂载 Kubernetes API 令牌。若集群禁止初始化容器访问 API，可显式指定 `existingSecrets.master` 引用自备的 32 字节主密钥。重装或恢复需同时指定原有 `persistence.existingClaim` 与 `existingSecrets.master`。不要用空 Secret 替代原件。
 - 本地后端仅支持 Linux 单副本。卷需支持 SQLite 文件锁、目录独占锁、硬链接、原子重命名和文件与目录同步。将 `/data` 交给 Broker 独占。默认私有目录和文件按 0700 和 0600 创建。验证容器能读主密钥并写入卷，重建时保持同一 UID。跨命名空间或更换 UID 时先停机，核对卷所有权、组、SCC 和 SELinux 标签，不能只看 PVC 的 Bound 状态。
 - 主密钥文件放在独立只读挂载，内容为 32 个原始随机字节，不加换行。主密钥备份与数据备份分开保管。限制读取 Secret、exec 进入 Pod、修改工作负载和挂载卷的权限。不要直接替换主密钥。缺失或不匹配时恢复原件。每次取密都会重新验证密钥库。
 - 首次启动自动创建 SQLite 结构。平台在发钥管理员登录后执行 [provision](administration.md)。配置可信网关与受限入口时遵守下方第 4、5 项。SQLite 没有独立的运行角色，拥有文件写权限即能修改登记和审计。需要数据库权限隔离时选择 PostgreSQL。
@@ -71,8 +73,8 @@
 | 持久化初始化失败 | 检查初始化容器日志、Kubernetes API 连通性、专用 Role 和原主密钥 Secret。已有数据时禁止重新生成主密钥 |
 | Pod 持续 Pending | PVC 的事件、默认 StorageClass 与 CSI 挂载事件。Bound 之后仍需确认实际读写、锁和同步能力 |
 | 文件库无法打开 | 核对 `/keys/master` 是否为原 32 字节文件，Pod UID 和卷所有权是否匹配。检查是否已有另一实例持锁，保留旧卷和标识文件 |
-| 页面一直等待登记 | 发钥管理员检查登录的 issuer、用户 ID 和网关侧真实的逻辑 keyId。OIDC 登录不会自动认领 Gateway Key |
+| 页面一直等待登记 | 本地口令先检查管理员是否执行了 `provision`。OIDC 发钥管理员检查 issuer、用户 ID 和网关侧的逻辑 keyId。OIDC 登录不会自动认领 Gateway Key |
 | 登录回调失败 | 核对公开 HTTPS 地址、`/callback`、Host、客户端 ID、签发方及 CA。禁止在访问日志中记录回调参数 |
 | 工具出现在目录，调用却被拒绝 | 核对该 Gateway Key 对应的目标和原始工具名、调用绑定、凭据状态及工具 RBAC。发现绑定只控制目录 |
 | 就绪成功但个人凭据调用全被拒绝 | 核对磁盘空间、inode、审计写权限、主密钥和 TLS。关联同一请求 ID 的 Broker 决定与网关转发结果，排查超时 |
-| 升级提示存储变更 | 保留身份模式、原后端、主密钥与 PVC。旧版使用 `mode=integrated`，外部后端明确设置 `metadata.backend=postgres` 和 `secrets.backend=openbao`。不要绕过检查直接删除原卷 |
+| 升级提示存储变更 | 保留身份模式、原后端、主密钥与 PVC。保留原有的本地口令或 OIDC 登录方式，外部后端明确设置 `metadata.backend=postgres` 和 `secrets.backend=openbao`。不要绕过检查直接删除原卷 |

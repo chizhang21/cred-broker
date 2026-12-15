@@ -77,7 +77,7 @@ func New(ctx context.Context, store broker.Store, c Config) (http.Handler, error
 	return s.routes(), nil
 }
 
-// NewLocal serves the single-user example without an OIDC provider. The
+// NewLocal authenticates one owner without an OIDC provider. The
 // installer supplies a random 32-byte password encoded as unpadded base64url.
 func NewLocal(store broker.Store, catalogPath, password string) (http.Handler, error) {
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(password)
@@ -87,9 +87,6 @@ func NewLocal(store broker.Store, catalogPath, password string) (http.Handler, e
 	catalog, err := loadCatalog(catalogPath)
 	if err != nil {
 		return nil, err
-	}
-	if catalog == "{}" {
-		catalog = `{"search":["query","fetch"]}`
 	}
 	s := server{store: store, issuer: broker.LocalIssuer, catalog: catalog, localPasswordHash: hash(password)}
 	return s.routes(), nil

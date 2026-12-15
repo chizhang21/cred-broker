@@ -21,7 +21,7 @@ import (
 const localDir = "/run/cred-broker"
 
 func printLocal(command string) error {
-	if os.Getenv("CRED_BROKER_MODE") != "standalone" {
+	if !localMode() {
 		return errors.New("local login is disabled")
 	}
 	file := "password"
@@ -37,12 +37,12 @@ func printLocal(command string) error {
 }
 
 func prepareLocal(cfg storageConfig, runDir string) error {
-	if cfg.metadata != "sqlite" || cfg.secrets != "file" {
-		return errors.New("standalone mode requires sqlite and file storage")
+	if cfg.metadata != "sqlite" {
+		return errors.New("local login requires SQLite")
 	}
-	for _, name := range []string{"OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL", "TLS_CERT", "TLS_KEY", "GATEWAY_CA"} {
+	for _, name := range []string{"OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL"} {
 		if _, set := os.LookupEnv(name); set {
-			return errors.New("OIDC and gateway settings require integrated mode")
+			return errors.New("OIDC settings require oidc mode")
 		}
 	}
 	// An explicitly supplied or persistent master key must already exist.

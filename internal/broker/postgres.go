@@ -106,11 +106,15 @@ func (s Store) Register(ctx context.Context, a Change, owner string, revoke bool
 		if revoke {
 			return tx.one(ctx, "UPDATE gateway_keys SET active=false WHERE gateway_id=$1 AND key_id=$2", a.Gateway, a.Key)
 		}
-		return tx.one(ctx, `INSERT INTO gateway_keys(gateway_id,key_id,owner_id)
+		return registerKey(ctx, tx, a.Gateway, a.Key, owner)
+	})
+}
+
+func registerKey(ctx context.Context, tx queries, gateway, key, owner string) error {
+	return tx.one(ctx, `INSERT INTO gateway_keys(gateway_id,key_id,owner_id)
     SELECT $1,$2,id FROM users WHERE id=$3 AND active
     ON CONFLICT(gateway_id,key_id) DO UPDATE SET active=gateway_keys.active
-    WHERE gateway_keys.active AND gateway_keys.owner_id=excluded.owner_id`, a.Gateway, a.Key, owner)
-	})
+    WHERE gateway_keys.active AND gateway_keys.owner_id=excluded.owner_id`, gateway, key, owner)
 }
 
 func (s Store) Bind(ctx context.Context, a Change, remove bool) error {

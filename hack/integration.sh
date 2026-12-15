@@ -14,7 +14,7 @@ CGO_ENABLED=0 go test -c -o "$work/probe" ./integration
 network=none
 args=()
 if [[ ${1:-} == standalone ]]; then
-  args+=('-test.run=^TestManagement$/^sqlite-file$')
+  args+=('-test.run=^(TestLocalGateway|TestManagement)$/^sqlite-file$')
 else
   # All processes share a network namespace containing only loopback.
   pg=$(docker run --rm -d --network=none --tmpfs /var/lib/postgresql/data \
@@ -24,5 +24,6 @@ else
   network="container:$pg"
 fi
 docker run --rm --network="$network" --read-only --tmpfs /tmp --cap-drop=ALL --security-opt=no-new-privileges \
+  --tmpfs "/run/cred-broker:uid=$(id -u),gid=$(id -g),mode=0700" \
   --user "$(id -u):$(id -g)" -v "$work:/lab:ro" --entrypoint /lab/probe -e GATEWAY_BIN=/app/agentgateway \
   -e SSL_CERT_FILE=/lab/ca.crt -e BROKER_BIN=/lab/broker -e BROKER_LAB=1 -e STORAGE_MATRIX=1 cr.agentgateway.dev/agentgateway:v1.7.0 -test.v -test.timeout=180s "${args[@]}"

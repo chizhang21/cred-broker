@@ -9,6 +9,7 @@ import (
 
 	"cred-broker/internal/broker"
 	api "github.com/agentgateway/agentgateway/api"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/peer"
 )
@@ -16,6 +17,10 @@ import (
 type Server struct {
 	api.UnimplementedExtMcpServer
 	Broker broker.Broker
+}
+
+func Register(server grpc.ServiceRegistrar, b broker.Broker) {
+	api.RegisterExtMcpServer(server, &Server{Broker: b})
 }
 
 func ClientURI(ctx context.Context) string {

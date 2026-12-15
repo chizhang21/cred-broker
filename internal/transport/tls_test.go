@@ -44,6 +44,29 @@ func TestServerTLSRoles(t *testing.T) {
 	if err != nil || gateway.MinVersion != tls.VersionTLS13 || gateway.ClientAuth != tls.RequireAndVerifyClientCert || gateway.ClientCAs == nil {
 		t.Fatal("gateway mTLS", err)
 	}
+	for _, ca := range []string{"", dir + "/ca.crt"} {
+		if _, err := GatewayTLS(crt, priv, ca, false); err == nil {
+			t.Fatal("OIDC deployment started without a gateway CA")
+		}
+		pending, err := GatewayTLS(crt, priv, ca, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg, err := pending.GetConfigForClient(nil); err == nil || cfg != nil {
+			t.Fatal("gateway accepted without a client CA")
+		}
+		if ca == "" {
+			continue
+		}
+		write("ca.crt", "CERTIFICATE", der)
+		if cfg, err := pending.GetConfigForClient(nil); err != nil || cfg.ClientAuth != tls.RequireAndVerifyClientCert || cfg.ClientCAs == nil {
+			t.Fatal("gateway did not load the mounted CA")
+		}
+		write("ca.crt", "PRIVATE KEY", raw)
+		if cfg, err := pending.GetConfigForClient(nil); err == nil || cfg != nil {
+			t.Fatal("gateway kept accepting an invalidated CA")
+		}
+	}
 	for _, ca := range []string{dir + "/missing", priv} {
 		if cfg, err := ServerTLS(crt, priv, ca); err == nil || cfg != nil {
 			t.Fatal("invalid client CA disabled verification")

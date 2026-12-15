@@ -58,7 +58,7 @@ verify() {
 install
 verify seed broker
 [[ -z "$(lab get pvc -o name)" ]]
-[[ "$(lab get svc -o name)" == service/cred-broker-management ]]
+[[ "$(lab get svc -o name | sort)" == $'service/cred-broker\nservice/cred-broker-management' ]]
 install
 lab exec "$pod" -c broker -- sh -ec "LOCAL_PHASE=restore exec /work/probe -test.run '^TestLocalHelm$' -test.v -test.timeout=30s"
 lab delete pod "$pod" --wait --timeout=90s

@@ -23,42 +23,30 @@ flowchart LR
 - **Manage your own keys.** Add, rotate, disable or delete a key in the [web UI](docs/self-service.md) without changing the agent's configuration.
 - **Audit each decision.** For tools that require a personal key, a missing binding or a failed audit write blocks the call.
 
-## Quick start
+## Install
 
-The default `standalone` mode lets one user try credential management. It does not forward tool calls or expose an API to retrieve stored keys. For live calls, see [Integrate with Agentgateway](#integrate-with-agentgateway).
-
-Install [v0.1.0](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0) with Helm 3 and kubectl on a Linux amd64 Kubernetes cluster. Built-in SQLite stores metadata and encrypted files hold the API keys. No external database or vault is required.
+From this checkout, [build and load the development image](docs/getting-started.md#source-image), then install the chart with Helm 3. The default uses a local login, SQLite and encrypted files. No external database, vault or identity provider is required.
 
 ```sh
-helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.0/cred-broker-0.1.0.tgz \
-  -n cred-broker --create-namespace --wait
+helm upgrade --install cred-broker ./charts/cred-broker -n cred-broker --create-namespace --wait
 ```
 
-By default, replacing the Pod clears local data. To keep it, add `--set persistence.enabled=true` on first install.
-
-Print the login password, then keep the port forward running.
-
-```sh
-kubectl -n cred-broker exec deploy/cred-broker -c broker -- /cred-broker local-password
-kubectl -n cred-broker port-forward svc/cred-broker-management 8443:8443
-```
-
-Open [https://127.0.0.1:8443](https://127.0.0.1:8443) and sign in with the printed password. The UI uses a self-signed certificate. Add a test key for `search`, select `local` and bind `query` to the key. Rotate it and check that the version advances to 2 while the binding stays in place.
+See [the complete values example](examples/full/values.yaml) for all settings. By default, replacing the Pod clears local data. [Enable persistence](charts/cred-broker/README.md#开启持久化) before saving credentials you want to keep.
 
 ## Integrate with Agentgateway
 
-The [Agentgateway v1.7.0 example](examples/agentgateway/README.md) uses a single MCP search server on Kubernetes. [Install cred-broker separately in `mode=integrated`](docs/getting-started.md#1-prepare-the-platform--准备平台资源) with OIDC for user sign-in and mTLS for gateway checks.
+The [Agentgateway v1.7.0 walkthrough](examples/agentgateway/README.md) connects an existing MCP search service to the installation above. The gateway authenticates the agent and forwards tool calls. cred-broker selects the personal key for each call.
 
-1. **Issue a Gateway Key.** The gateway administrator gives Alice a Gateway Key and sets `metadata.keyId` in the `gateway-keys` Secret. The non-secret ID `k_123` identifies this key within the gateway. It cannot authenticate a request.
+1. **Issue the Gateway Key.** Give Alice a Gateway Key and set a unique `metadata.keyId` in the gateway's Secret. The ID `k_123` identifies the key within this gateway. It cannot authenticate a request.
 
    ```yaml
    stringData:
      client1: '{"key":"<GATEWAY_KEY>","metadata":{"keyId":"k_123"}}'
    ```
 
-2. **Connect the gateway.** Apply the [Agentgateway policies](examples/agentgateway/policies.yaml) and [register the gateway and target](examples/agentgateway/README.md#2-bootstrap-a-registrar). The inbound policy verifies and removes the Gateway Key. On each `tools/call`, the MCP guardrail sends the verified `apiKey.keyId` to cred-broker.
-3. **Register the owner.** Alice signs in and shares her cred-broker user ID with the issuer. The issuer calls [`PUT /v1/gateways/demo-gateway/keys/k_123`](examples/agentgateway/README.md#3-register-and-bind-one-key) with `{"ownerId":"<userId>"}`. Neither key is sent.
-4. **Bind the tool.** Alice saves her provider API key for `search` in the [web UI](docs/self-service.md). She selects `demo-gateway`, `k_123` and the tool `query`, then binds it to that credential. Agents sharing a Gateway Key share its bindings.
+2. **Connect the gateway.** [Configure mTLS and apply the policies](examples/agentgateway/README.md#1-configure-the-gateway). Agentgateway verifies the Gateway Key, strips it from the request and sends the verified `apiKey.keyId` to cred-broker on each `tools/call`.
+3. **Register the owner.** The operator [registers the gateway, target and key ID](examples/agentgateway/README.md#2-register-the-key) for the local owner. For [multiple users with OIDC](docs/getting-started.md#oidc), the issuer associates each key ID with its owner's user ID. Registration needs neither secret.
+4. **Bind the tool.** Alice [signs in](docs/getting-started.md#local-login), saves her provider API key for `search-api` and binds `demo-gateway / k_123 / query` to it. Agents sharing the same Gateway Key share its bindings.
 
 Give the agent only the gateway's MCP URL and Gateway Key. For an authorized call, each side receives a different key.
 
