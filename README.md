@@ -12,10 +12,11 @@ Alice and Bob use the same search tool through one MCP endpoint. They have diffe
 
 ```mermaid
 flowchart LR
-    A[Agent] -->|Gateway Key| G[AI Gateway]
-    G -->|Personal API key| M[MCP server]
-    G <-->|Credential check| B[cred-broker]
-    U[User] -->|Keys and bindings| B
+    A[Agent] -->|① Gateway Key| G[AI Gateway]
+    G -->|④ Personal API key| M[MCP server]
+    G -->|② keyId, target, tool| B[cred-broker]
+    B -->|③ Auth header or denial| G
+    U[User] -.->|Bind keys in advance| B
 ```
 
 - **Choose an account per tool.** Use a work account for `query` and a personal account for `fetch`, or bind one key to both.
@@ -24,7 +25,7 @@ flowchart LR
 
 ## Quick start
 
-The default `standalone` mode lets one user try credential management. It does not forward tool calls or expose an API to retrieve stored keys. For live calls, go to [Gateway integration](#gateway-integration).
+The default `standalone` mode lets one user try credential management. It does not forward tool calls or expose an API to retrieve stored keys. For live calls, see [Integrate with Agentgateway](#integrate-with-agentgateway).
 
 Use Helm 3 and kubectl with a Linux amd64 Kubernetes cluster. Built-in SQLite stores metadata and encrypted files hold the API keys. No external database or vault is required.
 
@@ -44,10 +45,26 @@ kubectl -n cred-broker port-forward svc/cred-broker-management 8443:8443
 
 Open [https://127.0.0.1:8443](https://127.0.0.1:8443) and sign in with the printed password. The UI uses a self-signed certificate. Add a test key for `search`, select `local` and bind `query` to the key. Rotate it and check that the version advances to 2 while the binding stays in place.
 
-## Gateway integration
+## Integrate with Agentgateway
 
-The first release supports [Agentgateway](examples/agentgateway/README.md). Follow the [setup guide](docs/getting-started.md#1-prepare-the-platform--准备平台资源) to deploy a separate `mode=integrated` instance with OIDC and mTLS. Keep the built-in storage or opt into PostgreSQL, OpenBao or both.
+The [Agentgateway v1.7.0 example](examples/agentgateway/README.md) uses a single MCP search server on Kubernetes. [Install cred-broker separately in `mode=integrated`](docs/getting-started.md#1-prepare-the-platform--准备平台资源) with OIDC for user sign-in and mTLS for gateway checks.
 
-1. The **administrator** registers the gateway and tool service, then associates each verified Gateway Key ID with its owner.
-2. Each **user** signs in, adds a provider API key and binds it to the tools they want to use.
-3. Configure the **agent** with the gateway's MCP URL and its Gateway Key. Clients sharing a Gateway Key share its bindings.
+1. **Issue a Gateway Key.** The gateway administrator gives Alice a Gateway Key and sets `metadata.keyId` in the `gateway-keys` Secret. The non-secret ID `k_123` identifies this key within the gateway. It cannot authenticate a request.
+
+   ```yaml
+   stringData:
+     client1: '{"key":"<GATEWAY_KEY>","metadata":{"keyId":"k_123"}}'
+   ```
+
+2. **Connect the gateway.** Apply the [Agentgateway policies](examples/agentgateway/policies.yaml) and [register the gateway and target](examples/agentgateway/README.md#2-bootstrap-a-registrar). The inbound policy verifies and removes the Gateway Key. On each `tools/call`, the MCP guardrail sends the verified `apiKey.keyId` to cred-broker.
+3. **Register the owner.** Alice signs in and shares her cred-broker user ID with the issuer. The issuer calls [`PUT /v1/gateways/demo-gateway/keys/k_123`](examples/agentgateway/README.md#3-register-and-bind-one-key) with `{"ownerId":"<userId>"}`. Neither key is sent.
+4. **Bind the tool.** Alice saves her provider API key for `search` in the [web UI](docs/self-service.md). She selects `demo-gateway`, `k_123` and the tool `query`, then binds it to that credential. Agents sharing a Gateway Key share its bindings.
+
+Give the agent only the gateway's MCP URL and Gateway Key. For an authorized call, each side receives a different key.
+
+```text
+Agent        → Agentgateway   Authorization: Bearer <GATEWAY_KEY>
+Agentgateway → MCP server     Authorization: Bearer <PERSONAL_API_KEY>
+```
+
+Call `query` and confirm the server uses Alice's test account. Unbind `query` and retry. The gateway should reject the call before it reaches the server.

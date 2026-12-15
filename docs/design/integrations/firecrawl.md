@@ -34,7 +34,7 @@
 
 ```sql
 INSERT INTO targets (id, gateway_id, backend, service, mode, discovery_enabled)
-VALUES ('fc', 'okd-main', 'firecrawl-only', 'firecrawl', 'Personal', true);
+VALUES ('fc', 'demo-gateway', 'firecrawl-only', 'firecrawl', 'Personal', true);
 ```
 
 - 网关的 `metadata.backend` 必须等于 `firecrawl-only`，`service_names` 只能是 `["firecrawl"]`。路径、目标地址和策略由平台维护。

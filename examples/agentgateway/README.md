@@ -1,10 +1,10 @@
-# Register a shared search service
+# Connect Agentgateway to cred-broker
 
-This example maps one existing Agentgateway v1.7.0 backend to a personal credential. Use the same identifiers on both sides. The gateway, its TLS identity and OIDC client are platform resources.
+Start with Agentgateway v1.7.0 on Kubernetes, a dedicated MCP route to a search server and a separate [integrated cred-broker installation](../../docs/getting-started.md#1-prepare-the-platform--准备平台资源). This example assumes anonymous initialization and tool discovery. The search server checks a Bearer token on every `tools/call`.
 
 | Setting | Example | Who sets it |
 | --- | --- | --- |
-| Gateway ID | `okd-main` | Platform operator |
+| Gateway ID | `demo-gateway` | Platform operator |
 | Gateway client certificate URI SAN | `spiffe://example.org/ns/gateways/sa/gateway` | Workload identity issuer |
 | Authenticated API key metadata | `{"keyId":"k_123"}` | Trusted key issuer |
 | Remote processor metadata | `backend: '"tools"'` and `keyId: apiKey.keyId` | Gateway operator |
@@ -14,9 +14,29 @@ This example maps one existing Agentgateway v1.7.0 backend to a personal credent
 
 ## 1. Configure the gateway
 
-The [example policies](policies.yaml) assume an existing Gateway named `okd-main`, an AgentgatewayBackend named `tools` with only `search-server`, and a Broker release named `cred-broker` in the same namespace. Edit resource names and SNI to match your environment. The gateway client certificate must have exactly one URI SAN. The `broker-ca` ConfigMap trusts the Broker server certificate. The Broker uses a separate CA to verify the client identity.
+Use a Gateway named `demo-gateway`, an AgentgatewayBackend named `tools` with only `search-server`, and a Helm release named `cred-broker` in the same namespace. Keep the route private until the policies are active.
 
-Merge these settings into a **dedicated test route** first. Keep your existing tool authorization policy. Configure a trusted upstream that accepts anonymous initialization and validates a Bearer header on every call. Remove any static backend authentication for that target. The example checks calls only. Read the [integration notes](../../docs/design/integrations/agentgateway.md) before enabling personal discovery or changing a route with live sessions.
+The gateway administrator issues Alice a Gateway Key. Create the [API key Secret](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_policy_types.go#L1426-L1459) below using your secret management process. Replace the placeholder with a fresh test value and keep it out of source control.
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata: {name: gateway-keys}
+stringData:
+  client1: '{"key":"<GATEWAY_KEY>","metadata":{"keyId":"k_123"}}'
+```
+
+Only `metadata.keyId` defines the logical ID. The Secret entry name `client1` and client-supplied headers cannot set it. Give each logical key its own ID within the gateway.
+
+Prepare the `gateway-client` TLS Secret with a client certificate that has exactly one URI SAN. The `broker-ca` ConfigMap holds the server CA in `ca.crt`. The broker's server certificate must cover the policy's SNI, `cred-broker`. Configure cred-broker to trust the gateway client CA.
+
+Apply the [three example policies](policies.yaml) from the repository root after checking the names and certificates. Keep tool authorization enabled and omit static backend authentication for this target.
+
+```sh
+kubectl -n cred-broker-integrated apply -f examples/agentgateway/policies.yaml
+```
+
+The inbound policy verifies the Gateway Key and removes the inbound credentials. The MCP guardrail sends the verified `apiKey.keyId` and fixed backend name to cred-broker over mTLS. A failed check or missing Bearer header blocks forwarding. See the [integration notes](../../docs/design/integrations/agentgateway.md) for discovery or migration of existing sessions.
 
 ## 2. Bootstrap a registrar
 
@@ -33,14 +53,21 @@ This grants the registrar authority over key ownership for this gateway. Use the
 Alice signs in and gives her Broker user ID to the registrar. The registrar verifies she owns `k_123` and makes this request in their own authenticated management session.
 
 ```http
-PUT /v1/gateways/okd-main/keys/k_123 HTTP/1.1
+PUT /v1/gateways/demo-gateway/keys/k_123 HTTP/1.1
 Content-Type: application/json
 X-Cred-Broker: 1
 
 {"ownerId":"<Alice's verified Broker user ID>"}
 ```
 
-Expect HTTP 204. Alice refreshes the UI, adds her search provider token for `search` and binds it to `query` for `k_123`. She configures her agent with the MCP endpoint and Gateway Key. Only the key ID and owner ID go into the registration request.
+Expect HTTP 204. Alice refreshes the UI, adds her personal provider key for `search` without the `Bearer ` prefix and binds `query` to that credential for `k_123`. Use the original name `query` even if the gateway advertises `search-server_query`.
+
+| Lookup | Result |
+| --- | --- |
+| `(demo-gateway, k_123)` | Alice's cred-broker user ID |
+| `(demo-gateway, k_123, search, query)` | Alice's selected search credential |
+
+Alice configures her agent with the gateway MCP URL and `Authorization: Bearer <GATEWAY_KEY>`. Only the gateway sends `Authorization: Bearer <PERSONAL_API_KEY>` to the search server. Rotating the personal key leaves the agent configuration unchanged.
 
 ## 4. Verify the boundary
 

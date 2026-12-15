@@ -15,7 +15,7 @@ v1.7.0 对聚合发现的一次认证头修改会发送到所有选中的目标�
 
 ## Gateway Key 登记
 
-当前 OKD 使用的 [Kubernetes API Key 认证](https://agentgateway.dev/docs/kubernetes/latest/documentation/security/extauth/apikey/)从已配置的凭据源读取 Key。v1.7.0 的 [APIKeyAuthentication](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_policy_types.go#L1426-L1543) 和[控制器处理逻辑](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/pkg/agentgateway/plugins/traffic_plugin.go#L950-L1075)中未找到建钥通知 Hook。请求阶段的 Guardrails 处理运行时请求，无法代替建钥通知。
+Agentgateway 的 [Kubernetes API Key 认证](https://agentgateway.dev/docs/kubernetes/latest/documentation/security/extauth/apikey/)从已配置的凭据源读取 Key。v1.7.0 的 [APIKeyAuthentication](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/api/v1alpha1/agentgateway/agentgateway_policy_types.go#L1426-L1543) 和[控制器处理逻辑](https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller/pkg/agentgateway/plugins/traffic_plugin.go#L950-L1075)中未找到建钥通知 Hook。请求阶段的 Guardrails 处理运行时请求，无法代替建钥通知。
 
 1. 网关侧继续负责发钥。发钥方在现有凭据条目的 `metadata` 加入 `keyId`，例如 `{"keyId":"k_123"}`。这是本项目约定的字段。Secret 条目名不会自动成为 `apiKey.keyId`。已有含用户组等字段的条目应保留原元数据。
 2. 受信任的管理方调用[登记 API](../architecture.md)，只提交网关标识、逻辑 Key 标识和所有者。先支持手动调用，日后可由发钥方在同一流程调用，无需让 cred-broker 监听或读取网关 Secret。

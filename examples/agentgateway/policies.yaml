@@ -6,7 +6,7 @@ metadata:
   name: search-inbound
 spec:
   targetRefs:
-    - {group: gateway.networking.k8s.io, kind: Gateway, name: okd-main}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: demo-gateway}
   traffic:
     apiKeyAuthentication:
       mode: Strict

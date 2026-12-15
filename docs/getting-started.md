@@ -82,7 +82,7 @@ Expect one ready replica, two ClusterIP Services and a bound PVC. Check `/readyz
 
 Follow the [gateway example](../examples/agentgateway/README.md) for identifier mapping, the registration request and a test policy. Users and the registrar must sign in before they have a local user ID.
 
-1. **平台管理员**核实发钥管理员的 OIDC 身份和登录后显示的用户 ID。按[登记示例](administration.md)配置 `okd-main`、`tools`、`search-server` 和 `search`。网关证书 URI SAN 必须与登记值一致。
+1. **平台管理员**核实发钥管理员的 OIDC 身份和登录后显示的用户 ID。按[登记示例](administration.md)配置 `demo-gateway`、`tools`、`search-server` 和 `search`。网关证书 URI SAN 必须与登记值一致。
 2. **发钥方**给用户签发带有可信 `keyId` 的 Gateway Key。核实用户 ID 后，使用自己的管理会话调用[登记接口](api.md#操作)。成功返回 204。此接口只接收逻辑标识与用户 ID。
 3. **用户**刷新页面，按[图示](self-service.md)为 `search` 添加个人 API 密钥，选择自己的网关 Key 和原始工具名 `query`，确认绑定。Agent 只配置 MCP 地址和 Gateway Key。
 4. **平台管理员**按[网关说明](design/integrations/agentgateway.md)核对严格认证、可信元数据、mTLS、工具授权和转发前认证头校验。禁止在同一目标上保留会覆盖个人凭据的静态认证。

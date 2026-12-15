@@ -44,7 +44,7 @@ Helm 默认单用户模式仅支持 `POST /login`，请求头包含 `Content-Typ
 `GET /v1/me` 中的 `targets[].discoveryEnabled` 表示平台已启用个人发现且此后端只登记了一个目标。`discoveryBindings` 每项包含 `gatewayId`、`keyId`、`targetId` 和 `credentialId`。以下两个请求可分别选择不同的凭据。请求均沿用管理会话和写入保护头。
 
 ```http
-PUT /v1/discovery-bindings/okd-main/k_123/fc HTTP/1.1
+PUT /v1/discovery-bindings/demo-gateway/k_123/fc HTTP/1.1
 Content-Type: application/json
 X-Cred-Broker: 1
 
@@ -52,7 +52,7 @@ X-Cred-Broker: 1
 ```
 
 ```http
-PUT /v1/bindings/okd-main/k_123/fc/firecrawl_credit_usage HTTP/1.1
+PUT /v1/bindings/demo-gateway/k_123/fc/firecrawl_credit_usage HTTP/1.1
 Content-Type: application/json
 X-Cred-Broker: 1
 

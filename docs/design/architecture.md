@@ -23,10 +23,10 @@ flowchart TD
 
 ### 登记网关的 Key
 
-首版已实现[管理 API](../api.md)。网关管理方先确认归属，并在网关侧为该 Key 写入不可由调用者修改的 `keyId`。以下示例把网关 `okd-main` 的逻辑 Key `k_123` 登记给已有用户 `<用户 UUID>`。
+首版已实现[管理 API](../api.md)。网关管理方先确认归属，并在网关侧为该 Key 写入不可由调用者修改的 `keyId`。以下示例把网关 `demo-gateway` 的逻辑 Key `k_123` 登记给已有用户 `<用户 UUID>`。
 
 ```http
-PUT /v1/gateways/okd-main/keys/k_123 HTTP/1.1
+PUT /v1/gateways/demo-gateway/keys/k_123 HTTP/1.1
 Content-Type: application/json
 X-Cred-Broker: 1
 
@@ -34,7 +34,7 @@ X-Cred-Broker: 1
 ```
 
 - 仅授权管理方可在指定网关范围登记。可手动调用，也可接入已有发钥流程。相同归属重复登记幂等，所有者冲突或重用已撤销标识时拒绝。
-- 撤销用 `DELETE /v1/gateways/okd-main/keys/k_123` 停用关联。此操作只撤销个人凭据使用权，网关侧仍需撤销 Gateway Key。
+- 撤销用 `DELETE /v1/gateways/demo-gateway/keys/k_123` 停用关联。此操作只撤销个人凭据使用权，网关侧仍需撤销 Gateway Key。
 - 两个接口均不接收 Gateway Key 明文或哈希。网关管理方无需拿到个人 Tool Key。
 
 ### 绑定个人凭据

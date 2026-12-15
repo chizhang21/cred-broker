@@ -11,7 +11,7 @@
 ```sh
 kubectl -n cred-broker-integrated exec -i deployment/cred-broker -- /cred-broker provision <<'JSON'
 {
-  "gatewayId": "okd-main",
+  "gatewayId": "demo-gateway",
   "clientURI": "spiffe://example.org/ns/gateways/sa/gateway",
   "registrarUserId": "<已登录的发钥管理员 UUID>",
   "targetId": "search",
@@ -34,12 +34,12 @@ JSON
 
 ```sql
 INSERT INTO gateways (id, client_uri)
-VALUES ('okd-main', 'spiffe://example.org/ns/gateways/sa/gateway');
+VALUES ('demo-gateway', 'spiffe://example.org/ns/gateways/sa/gateway');
 INSERT INTO targets (id, gateway_id, backend, service, mode)
-VALUES ('search', 'okd-main', 'tools', 'search-server', 'Personal'),
-       ('clock', 'okd-main', 'tools', 'clock-server', 'None');
+VALUES ('search', 'demo-gateway', 'tools', 'search-server', 'Personal'),
+       ('clock', 'demo-gateway', 'tools', 'clock-server', 'None');
 INSERT INTO registrars (gateway_id, issuer, subject)
-VALUES ('okd-main', 'https://id.example.org', 'registrar-sub');
+VALUES ('demo-gateway', 'https://id.example.org', 'registrar-sub');
 ```
 
 3. 为独立的非所有者数据库角色 `cred_broker_runtime` 设置 schema 的 `USAGE`，由所有者执行[授权脚本](../deploy/postgres-runtime.sql)。把服务的 `DATABASE_URL` 换成运行角色连接串。配置外部 OIDC、选定的密钥库和 TLS。服务证书需覆盖两侧域名。运行 `./cred-broker`。管理 API 监听 HTTPS 8443，ExtMCP 监听 mTLS 9443。

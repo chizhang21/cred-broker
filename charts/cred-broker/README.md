@@ -86,13 +86,13 @@ helm upgrade --install cred-broker "$CHART" -n cred-broker-integrated --wait \
 
 ```sh
 kubectl -n cred-broker-integrated exec -i deployment/cred-broker -- /cred-broker provision <<'JSON'
-{"gatewayId":"okd-main","clientURI":"spiffe://example.org/ns/gateways/sa/gateway","registrarUserId":"<发钥管理员用户 ID>","targetId":"search","backend":"tools","service":"search-server","mode":"Personal","discoveryEnabled":false}
+{"gatewayId":"demo-gateway","clientURI":"spiffe://example.org/ns/gateways/sa/gateway","registrarUserId":"<发钥管理员用户 ID>","targetId":"search","backend":"tools","service":"search-server","mode":"Personal","discoveryEnabled":false}
 JSON
 ```
 
 `clientURI` 必须匹配网关客户端证书的唯一 URI SAN。只有专用单目标后端才可启用个人发现。PostgreSQL 部署由数据库所有者登记相同信息。网关负责签发 Gateway Key 并设置可信的逻辑 `keyId`。
 
-发钥方核实用户 ID 和归属后，使用发钥管理员的 OIDC 会话向管理端提交 `PUT /v1/gateways/okd-main/keys/<keyId>`，带 `X-Cred-Broker: 1` 和 `Content-Type: application/json` 请求头，正文为 `{"ownerId":"<用户 ID>"}`。返回 204 后用户刷新页面，保存个人工具密钥并选择需要绑定的工具。请勿提交 Gateway Key 明文。
+发钥方核实用户 ID 和归属后，使用发钥管理员的 OIDC 会话向管理端提交 `PUT /v1/gateways/demo-gateway/keys/<keyId>`，带 `X-Cred-Broker: 1` 和 `Content-Type: application/json` 请求头，正文为 `{"ownerId":"<用户 ID>"}`。返回 204 后用户刷新页面，保存个人工具密钥并选择需要绑定的工具。请勿提交 Gateway Key 明文。
 
 ## 集成模式的存储与配置
 

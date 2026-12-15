@@ -1,5 +1,5 @@
 {
-  "gatewayId": "okd-main",
+  "gatewayId": "demo-gateway",
   "clientURI": "spiffe://example.org/ns/gateways/sa/gateway",
   "registrarUserId": "<verified-registrar-uuid>",
   "targetId": "search",
