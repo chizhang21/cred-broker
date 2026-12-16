@@ -89,6 +89,12 @@ grep -Fq 'secretRef: {name: "cred-broker-env"}' <<<"$local_bao"
 grep -Fq 'kind: PersistentVolumeClaim' <<<"$local_bao"
 [[ "$local_bao" != *master* && "$local_bao" != *initContainers* && "$local_bao" != *storageClassName* ]]
 
+pg_okd=$(helm template demo "$chart" -f examples/postgres-file/values.yaml --api-versions security.openshift.io/v1)
+grep -Fq 'name: METADATA_BACKEND, value: "postgres"' <<<"$pg_okd"
+grep -Fq 'name: SECRETS_BACKEND, value: "file"' <<<"$pg_okd"
+grep -Fq 'kind: PersistentVolumeClaim' <<<"$pg_okd"
+[[ "$pg_okd" != *storageClassName* && "$pg_okd" != *fsGroup:* && "$pg_okd" != *BAO_TOKEN_FILE* ]]
+
 pg_file_args=(--set mode=integrated,metadata.backend=postgres,existingSecrets.master=my-master \
   --set persistence.enabled=true,persistence.existingClaim=my-claim,persistence.fsGroup=1234 \
   --set bootstrap.enabled=true,bootstrap.existingSecret=owner)

@@ -1,5 +1,5 @@
-# Source builds use a locally loaded image. Packaged releases pin a GHCR digest.
-image: localhost/cred-broker:dev
+# Packaged releases pin the GHCR image by digest.
+image: ghcr.io/chizhang21/cred-broker:0.1.1
 imagePullPolicy: IfNotPresent
 replicaCount: 1
 mode: local # local password or oidc. Both accept gateway requests over mTLS.

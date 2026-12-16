@@ -1,6 +1,6 @@
 # Connect Agentgateway to cred-broker
 
-Start with Agentgateway v1.7.0 on Kubernetes, a dedicated MCP route to a search server and the [default installation from this checkout](../../docs/getting-started.md#source-image). This example assumes anonymous initialization and tool discovery. The search server checks a Bearer token on every `tools/call`.
+Start with Agentgateway v1.7.0 on Kubernetes, a dedicated MCP route to a search server and the [default installation](../../docs/getting-started.md#install). This example assumes anonymous initialization and tool discovery. The search server checks a Bearer token on every `tools/call`.
 
 | Setting | Example | Who sets it |
 | --- | --- | --- |

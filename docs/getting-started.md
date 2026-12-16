@@ -1,20 +1,27 @@
 # From installation to the first call · 从安装到第一次调用
 
+## Install
+
+Use Helm 3 with Linux amd64 nodes. The default local login supports gateway calls. [Enable persistence](../charts/cred-broker/README.md#开启持久化) on first install to keep credentials across Pod replacements.
+
+默认安装支持本地口令和网关调用。需要保留凭据时，首次安装就应开启持久化。已有 PostgreSQL、没有 OpenBao 时，请改用 [PostgreSQL 与加密文件示例](../examples/postgres-file/README.md)。
+
+```sh
+helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.1/cred-broker-0.1.1.tgz \
+  -n cred-broker --create-namespace --wait
+```
+
 ## Source image
 
-The gateway-enabled local login described here is in this checkout. The published v0.1.0 chart requires OIDC for gateway checks. Build this checkout and make the image available on every eligible node. For a local Kind cluster, set `CLUSTER` to the name of your cluster and run the following commands from the repository root.
+For a development build on Kind, run these commands from the repository root instead. Set `CLUSTER` to the name of your Kind cluster.
 
-本页对应当前源码。已发布的 v0.1.0 只有 OIDC 登录可接入网关。先在仓库根目录构建镜像，让集群节点能使用该镜像。以下以本机 Kind 集群为例，`CLUSTER` 为集群名。其他集群可按平台流程加载镜像或在 [values 文件](../examples/full/values.yaml)指定节点可拉取的镜像。
+仅在本地 Kind 测试源码时使用以下命令，`CLUSTER` 为集群名。
 
 ```sh
 docker build --tag localhost/cred-broker:dev .
 kind load docker-image localhost/cred-broker:dev --name "$CLUSTER"
-```
-
-Install with Helm 3 in a dedicated namespace. The default storage is temporary. [Enable persistence](../charts/cred-broker/README.md#开启持久化) before storing credentials that should survive Pod replacement.
-
-```sh
-helm upgrade --install cred-broker ./charts/cred-broker -n cred-broker --create-namespace --wait
+helm upgrade --install cred-broker ./charts/cred-broker -n cred-broker --create-namespace --wait \
+  --set-string image=localhost/cred-broker:dev
 ```
 
 ## Local login
@@ -82,7 +89,8 @@ Set `PRIVATE` to the protected directory holding the files. Generate the master 
 Run from the source directory to use the example values files and the resources created above. The example enables a 1Gi PVC and uses the default StorageClass. Set `persistence.storageClass` if your cluster has no default.
 
 ```sh
-helm upgrade --install cred-broker ./charts/cred-broker -n cred-broker-integrated --wait \
+helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.1/cred-broker-0.1.1.tgz \
+  -n cred-broker-integrated --wait \
   --set mode=oidc \
   -f examples/minimal/values.yaml -f examples/persistent/values.yaml
 kubectl -n cred-broker-integrated get deploy,svc,pvc

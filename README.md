@@ -25,10 +25,11 @@ flowchart LR
 
 ## Install
 
-From this checkout, [build and load the development image](docs/getting-started.md#source-image), then install the chart with Helm 3. The default uses a local login, SQLite and encrypted files. No external database, vault or identity provider is required.
+Install [v0.1.1](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.1) with Helm 3 on a Kubernetes cluster with Linux amd64 nodes. The default uses a local login, SQLite and encrypted files. No external database, vault or identity provider is required.
 
 ```sh
-helm upgrade --install cred-broker ./charts/cred-broker -n cred-broker --create-namespace --wait
+helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.1/cred-broker-0.1.1.tgz \
+  -n cred-broker --create-namespace --wait
 ```
 
 See [the complete values example](examples/full/values.yaml) for all settings. By default, replacing the Pod clears local data. [Enable persistence](charts/cred-broker/README.md#开启持久化) before saving credentials you want to keep.

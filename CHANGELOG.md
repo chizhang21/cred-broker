@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.1) (2026-12-16)
+
+- Connect a gateway to the default single-user installation without an OIDC provider. The gateway verifies the Gateway Key and requests a personal credential for each tool call over mTLS.
+- Register a gateway, target and key ID for the local owner with `provision`. Use `revoke` to retire a key ID. The local owner can manage personal keys and bindings in the UI.
+- Add examples for [PostgreSQL with encrypted files on OKD](examples/postgres-file/README.md) and [SQLite with OpenBao](examples/openbao/README.md).
+
+Keep your login method, storage backends, PVC and master key when upgrading. The old demo key is retired. See the [upgrade notes](docs/releases/v0.1.1.md#upgrading-from-v010) before replacing the Pod.
+
 ## [0.1.0](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.0) (2026-12-16)
 
 First stable release. The image and release assets are identical to the December 14 preview. Existing v0.1.0 installations need no upgrade. See the [release notes](docs/releases/v0.1.0.md) for installation and verification.

@@ -17,7 +17,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
       - name: broker
-        image: ghcr.io/chizhang21/cred-broker:0.1.0
+        image: ghcr.io/chizhang21/cred-broker:0.1.1
         securityContext:
           allowPrivilegeEscalation: false
           capabilities: {drop: [ALL]}

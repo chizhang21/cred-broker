@@ -6,11 +6,11 @@ cred-broker 与 Agentgateway 集成，在网关转发时注入个人 API Key，A
 
 ## 默认安装
 
-源码版从仓库根目录构建镜像并提前加载到集群节点，参见 `docs/getting-started.md`。下面的网关接入步骤适用于当前源码。正式打包的 Chart 使用锁定的 GHCR 镜像。使用内部镜像时，在 Helm 命令中追加 `--set-string image="$IMAGE"`，其中 `IMAGE` 是节点可拉取的地址。全部可配置项见源仓库 `examples/full/values.yaml`。
+发布包内的 Chart 使用摘要锁定 Linux amd64 镜像。使用内部镜像时，在 Helm 命令中追加 `--set-string image="$IMAGE"`，其中 `IMAGE` 是节点可拉取的地址。全部可配置项见源仓库 `examples/full/values.yaml`。
 
 ```sh
-CHART=./charts/cred-broker
-IMAGE=localhost/cred-broker:dev
+CHART=https://github.com/chizhang21/cred-broker/releases/download/v0.1.1/cred-broker-0.1.1.tgz
+IMAGE=ghcr.io/chizhang21/cred-broker:0.1.1
 helm upgrade --install cred-broker "$CHART" -n cred-broker --create-namespace --wait
 ```
 
@@ -129,7 +129,7 @@ JSON
 
 ## 首次初始化 PostgreSQL
 
-只对空库启用 `bootstrap.enabled`。预先创建 `cred_broker_runtime` 登录角色，授予数据库连接和 schema 使用权限。另建独立 Secret `cred-broker-owner`，其 `DATABASE_URL` 指向同库同 schema 的所有者。以下示例使用 PostgreSQL 和 OpenBao。
+只对空库启用 `bootstrap.enabled`。预先创建 `cred_broker_runtime` 登录角色，授予数据库连接和 schema 使用权限。另建独立 Secret `cred-broker-owner`，其 `DATABASE_URL` 指向同库同 schema 的所有者。使用内置加密文件存储时，参见源仓库 `examples/postgres-file/README.md` 中的 OKD 安装步骤。以下示例使用 PostgreSQL 和 OpenBao。
 
 ```sh
 helm install cred-broker "$CHART" -n cred-broker-integrated --set-string image="$IMAGE" --wait \

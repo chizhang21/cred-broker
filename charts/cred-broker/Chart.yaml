@@ -2,5 +2,5 @@ apiVersion: v2
 name: cred-broker
 description: Inject personal API keys at the MCP gateway without giving them to agents
 type: application
-version: 0.2.0
-appVersion: "0.2.0"
+version: 0.1.1
+appVersion: "0.1.1"

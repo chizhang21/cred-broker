@@ -25,10 +25,11 @@ flowchart LR
 
 ## 安装
 
-在仓库根目录[构建并加载开发镜像](docs/getting-started.md#source-image)，然后用 Helm 3 安装。默认使用本地口令、SQLite 和加密文件，无需外部数据库、密钥服务或身份提供方。
+使用 Helm 3 在 Linux amd64 节点的 Kubernetes 集群上安装 [v0.1.1](https://github.com/chizhang21/cred-broker/releases/tag/v0.1.1)。默认使用本地口令、SQLite 和加密文件，无需外部数据库、密钥服务或身份提供方。
 
 ```sh
-helm upgrade --install cred-broker ./charts/cred-broker -n cred-broker --create-namespace --wait
+helm upgrade --install cred-broker https://github.com/chizhang21/cred-broker/releases/download/v0.1.1/cred-broker-0.1.1.tgz \
+  -n cred-broker --create-namespace --wait
 ```
 
 全部配置请参考 [完整 values 示例](examples/full/values.yaml)。默认情况下，Pod 替换后本地数据会清空。需要保留凭据时，请在首次安装时[开启持久化](charts/cred-broker/README.md#开启持久化)。

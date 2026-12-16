@@ -1,0 +1,9 @@
+# PostgreSQL stores metadata. The PVC holds encrypted credentials.
+# Prepare the OIDC, database, TLS and master key Secrets before installation.
+mode: oidc
+metadata:
+  backend: postgres
+secrets:
+  backend: file
+persistence:
+  enabled: true # 1Gi, ReadWriteOnce, cluster default StorageClass
